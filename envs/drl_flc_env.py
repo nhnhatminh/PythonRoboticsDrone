@@ -19,11 +19,11 @@ from Quadrotor import Quadrotor
 
 
 class FuzzyEngine:
-    """Fuzzy Logic Engine tối ưu bằng NumPy"""
+    """Động cơ Fuzzy Logic tối ưu bằng NumPy"""
 
     def __init__(self):
-        # Các tập mờ (Membership Functions - MFs) trên [-1, 1]
-        # MF: [a, b, c] (tam giác) hoặc [a, b, c, d] (hình thang)
+        # Các tập mờ (Membership Functions) trên không gian [-1, 1]
+        # Cấu trúc: [a, b, c] (tam giác) hoặc [a, b, c, d] (hình thang)
         self.mfs = {
             "NB": [-1.0, -1.0, -0.7, -0.4],  # Hình thang trái
             "NS": [-0.6, -0.3, 0.0],  # Tam giác
@@ -35,8 +35,7 @@ class FuzzyEngine:
         # Nhãn tập mờ
         self.labels = ["NB", "NS", "ZE", "PS", "PB"]
 
-        # Ma trận luật (Rules Base 5x5) -> Output: delta_u
-        # Hàng: e, Cột: de
+        # Ma trận luật 5x5. Hàng: e, Cột: de -> Output: delta_u
         self.rules = np.array(
             [
                 [
@@ -84,36 +83,33 @@ class FuzzyEngine:
             return self._trapmf(x, params)
 
     def inference(self, e_norm, de_norm):
-        """Thực hiện Fuzzification, Inference và Defuzzification (Centroid)"""
-        # 1. Fuzzification
+        """Quy trình: Fuzzification -> Inference (Mamdani) -> Defuzzification (Centroid)"""
+        # 1. Fuzzification (Làm mờ)
         fuzz_e = [self.evaluate_mf(e_norm, label) for label in self.labels]
         fuzz_de = [self.evaluate_mf(de_norm, label) for label in self.labels]
 
-        # 2. Inference (Mamdani: Min-Max)
-        # Tính kích hoạt 25 luật & gộp nhóm theo đầu ra
+        # 2. Inference (Suy diễn Min-Max)
         output_activation = {label: 0.0 for label in self.labels}
-        for i in range(5):  # duyệt e
-            for j in range(5):  # duyệt de
+        for i in range(5):
+            for j in range(5):
                 rule_output = self.rules[i, j]
-                # Kết hợp luật (MIN)
+                # MIN: Kết hợp luật
                 activation = min(fuzz_e[i], fuzz_de[j])
-                # Gộp nhóm đầu ra (MAX)
+                # MAX: Gộp nhóm đầu ra
                 output_activation[rule_output] = max(
                     output_activation[rule_output], activation
                 )
 
-        # 3. Defuzzification (Centroid - Trọng tâm)
-        # Lấy 21 mẫu trên [-1, 1] tính trọng tâm
+        # 3. Defuzzification (Giải mờ bằng Trọng tâm)
         samples = np.linspace(-1, 1, 21)
         numerator = 0.0
-        denominator = 1e-6  # Chống chia cho 0
+        denominator = 1e-6  # Chống lỗi chia 0
 
         for x in samples:
-            # Tìm mức độ thuộc tập mờ hợp thành tại x
             combined_membership = 0.0
             for label in self.labels:
                 mu = self.evaluate_mf(x, label)
-                # Cắt ngọn tập mờ (Mamdani)
+                # Cắt ngọn tập mờ theo mức kích hoạt
                 combined_membership = max(
                     combined_membership, min(mu, output_activation[label])
                 )
@@ -132,7 +128,7 @@ class DroneFLCEnv(gym.Env):
 
         self.fuzzy_engine = FuzzyEngine()
 
-        # Action: [Ke, Kde, Ku] trong dải [-1, 1]
+        # Action: [Ke, Kde, Ku] trong khoảng [-1, 1]
         self.action_space = spaces.Box(low=-1.0, high=1.0, shape=(3,), dtype=np.float32)
 
         # State: [e, de, int_e, z_current]
@@ -144,7 +140,7 @@ class DroneFLCEnv(gym.Env):
         self.m, self.g, self.dt = 0.2, 9.81, 0.1
         self.target_z = 10.0
 
-        # Trọng số QC
+        # Trọng số Quality Cost (QC)
         self.k_e, self.w_2, self.w_du, self.w_3, self.w_4 = 0.5, 0.05, 0.01, 5.0, 0.01
 
     def reset(self, seed=None, options=None):
@@ -178,26 +174,26 @@ class DroneFLCEnv(gym.Env):
     def step(self, action):
         self.steps += 1
 
-        # 1. Giải mã Scaling Factors từ Action [-1, 1]
-        ke = np.interp(action[0], [-1, 1], [0.01, 1.0])  # Ke: Error gain
-        kde = np.interp(action[1], [-1, 1], [0.01, 1.0])  # Kde: Deriv gain
-        ku = np.interp(action[2], [-1, 1], [0.1, 10.0])  # Ku: Output gain
+        # 1. Giải mã Scaling Factors từ Action
+        ke = np.interp(action[0], [-1, 1], [0.01, 1.0])  # Ke: Hệ số sai số
+        kde = np.interp(action[1], [-1, 1], [0.01, 1.0])  # Kde: Hệ số vi phân
+        ku = np.interp(action[2], [-1, 1], [0.1, 10.0])  # Ku: Hệ số đầu ra
 
-        # 2. Chuẩn hóa đầu vào cho Fuzzy Engine [-1, 1]
+        # 2. Chuẩn hóa đầu vào Fuzzy [-1, 1]
         e_norm = np.clip(self.error_z * ke, -1, 1)
         de_norm = np.clip(self.dot_error_z * kde, -1, 1)
 
-        # 3. Tính Delta U
+        # 3. Suy diễn Delta U
         delta_u_fuzz = self.fuzzy_engine.inference(e_norm, de_norm)
         delta_u_phys = delta_u_fuzz * ku
 
-        # 4. Cấu trúc PI-like: Lực đẩy tích lũy
+        # 4. PI-like: Lực đẩy tích lũy
         u_t = self.prev_u + delta_u_phys
 
         # Giới hạn lực đẩy an toàn
         u_t = np.clip(u_t, -15.0, 15.0)
 
-        # Cập nhật vật lý
+        # Cập nhật động lực học
         thrust = self.m * (self.g + u_t)
 
         if self.stress_test:
@@ -240,10 +236,10 @@ class DroneFLCEnv(gym.Env):
         terminated = bool(self.steps >= 200 or abs(self.error_z) > 15.0)
 
         if terminated:
-            # Out of bounds (>15m): Phạt 1000
+            # Phạt Out of bounds (>15m)
             if abs(self.error_z) > 15.0:
                 step_reward -= 1000.0
-            # Survive 200 steps: Thưởng 300
+            # Thưởng hoàn thành chặng (200 steps)
             elif self.steps >= 200:
                 step_reward += 300.0
 
