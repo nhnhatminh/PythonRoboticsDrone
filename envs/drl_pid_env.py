@@ -29,7 +29,7 @@ class DronePIDEnv(gym.Env):
 
         # State s_t = [e(t), dot_e(t), int_e(t), x(t)]
         self.observation_space = spaces.Box(
-            low=-np.inf, high=np.inf, shape=(4,), dtype=np.float32
+            low=-np.inf, high=np.inf, shape=(5,), dtype=np.float32
         )
 
         # Hằng số vật lý
@@ -78,7 +78,13 @@ class DronePIDEnv(gym.Env):
 
     def _get_obs(self):
         return np.array(
-            [self.error_z, self.dot_error_z, self.integral_error, self.current_z],
+            [
+                self.error_z,
+                self.dot_error_z,
+                self.integral_error,
+                self.current_z,
+                getattr(self, "actual_thrust", 0.0),
+            ],
             dtype=np.float32,
         )
 
