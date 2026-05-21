@@ -38,7 +38,13 @@ class DronePIDEnv(gym.Env):
         self.dt = 0.1
         self.target_z = 10.0
 
-        # Trọng số Quality Cost (QC)
+        # Thêm các hệ số phi tuyến
+        self.c_d = 0.05
+        self.tau = 0.05
+        self.max_thrust = 15.0
+        self.min_thrust = -15.0
+
+        # Trọng số Quality Cost
         self.k_e = 0.5  # Phạt sai số: exp(-k|e|)
         self.w_2 = 0.05  # Phạt năng lượng: w2|u|^2
         self.w_du = 0.1  # Phạt biến thiên điều khiển: w_du|Delta u|^2
@@ -65,6 +71,8 @@ class DronePIDEnv(gym.Env):
         self.prev_u = 0.0
         self.steps = 0
         self.max_overshoot = 0.0
+
+        self.actual_thrust = self.m * self.g
 
         return self._get_obs(), {}
 
@@ -95,8 +103,9 @@ class DronePIDEnv(gym.Env):
         # Tín hiệu điều khiển PID
         u_t = kp * self.error_z + ki * self.integral_error + kd * self.dot_error_z
 
-        # Lực đẩy quy đổi (bù trọng lực)
-        thrust = self.m * (self.g + u_t)
+        # Tín hiệu điều khiển PID
+        u_t = kp * self.error_z + ki * self.integral_error + kd * self.dot_error_z
+        target_thrust = self.m * (self.g + u_t)
 
         # 3. Thêm nhiễu môi trường
         if self.stress_test:
@@ -104,10 +113,25 @@ class DronePIDEnv(gym.Env):
             wind_noise = 2.0 * np.sin(time_t) + np.random.normal(0, 0.5)
         else:
             wind_noise = np.random.normal(0, 0.1)
-        thrust += wind_noise
+        target_thrust += wind_noise
+
+        # Phi tuyến 1: Động lực học trễ bậc 1 (First-order Actuator Dynamics)
+        self.actual_thrust += (target_thrust - self.actual_thrust) * (
+            self.dt / self.tau
+        )
+
+        # Phi tuyến 2: Bão hòa động cơ (Actuator Saturation)
+        self.actual_thrust = np.clip(
+            self.actual_thrust, self.min_thrust, self.max_thrust
+        )
+
+        # Phi tuyến 3: Lực cản khí động học (Aerodynamic Drag)
+        drag_force = -self.c_d * np.abs(self.v_z) * self.v_z
+
+        net_force = self.actual_thrust + drag_force - (self.m * self.g)
+        acc_z = net_force / self.m
 
         # 4. Cập nhật trạng thái vật lý
-        acc_z = (thrust / self.m) - self.g
         self.v_z += acc_z * self.dt
         self.current_z += self.v_z * self.dt
 
