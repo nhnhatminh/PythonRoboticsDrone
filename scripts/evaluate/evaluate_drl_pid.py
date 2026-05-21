@@ -1,104 +1,144 @@
 import os
 import sys
+import time
 import numpy as np
 import pandas as pd
 from stable_baselines3 import PPO
 
-# Lùi 2 cấp về project gốc
+# Kết nối đường dẫn gốc dự án
 project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-sys.path.append(project_root)
+if project_root not in sys.path:
+    sys.path.append(project_root)
 
+from config import DIR_CONFIG
 from envs.drl_pid_env import DronePIDEnv
 
+# Cấu trúc thư mục dữ liệu đầu ra biệt lập cho Task 1
+SAVE_DIR = os.path.join(DIR_CONFIG["results_trajectory"], "drl_pid")
+os.makedirs(SAVE_DIR, exist_ok=True)
 
-def run_simulation(env, model=None, is_baseline=False):
-    """Chạy mô phỏng 1 episode và thu thập dữ liệu"""
+
+def get_baseline_action():
+    # Ánh xạ tĩnh Kp=5.65, Ki=0.074, Kd=2.95 về không gian hành động [-1, 1]
+    return np.array(
+        [(5.65 / 5.0) - 1.0, (0.074 / 0.05) - 1.0, (2.95 / 2.5) - 1.0], dtype=np.float32
+    )
+
+
+def evaluate_trajectory(env, model, filename):
+    # Trích xuất dữ liệu quỹ đạo bay cho 1 episode hoàn chỉnh
     obs, _ = env.reset()
     done = False
     data = []
 
-    # Action tĩnh cho Baseline (Kp=5.65, Ki=0.074, Kd=2.95)
-    static_action = np.array(
-        [(5.65 / 5.0) - 1.0, (0.074 / 0.05) - 1.0, (2.95 / 2.5) - 1.0], dtype=np.float32
-    )
-
     while not done:
-        if is_baseline:
-            action = static_action
+        if model is None:
+            action = get_baseline_action()
         else:
             action, _ = model.predict(obs, deterministic=True)
 
-        # Giải mã thông số
+        # Giải mã các hệ số để lưu trữ log
         kp = (action[0] + 1.0) * 5.0
         ki = (action[1] + 1.0) * 0.05
         kd = (action[2] + 1.0) * 2.5
 
         obs, step_qc, terminated, truncated, _ = env.step(action)
-        done = terminated or truncated
+        unwrapped = env.unwrapped
 
-        unwrapped_env = env.unwrapped
         data.append(
             {
-                "Time(s)": unwrapped_env.steps * unwrapped_env.dt,
-                "Target_Z(m)": unwrapped_env.target_z,
-                "Z(m)": unwrapped_env.current_z,
+                "Time(s)": unwrapped.steps * unwrapped.dt,
+                "Target_Z(m)": unwrapped.target_z,
+                "Z(m)": unwrapped.current_z,
+                "Error(m)": unwrapped.error_z,
                 "Kp": kp,
                 "Ki": ki,
                 "Kd": kd,
-                "Error(m)": unwrapped_env.error_z,
                 "QC": step_qc,
             }
         )
+        done = terminated or truncated
 
-    return pd.DataFrame(data)
+    df = pd.DataFrame(data)
+    df.to_csv(os.path.join(SAVE_DIR, filename), index=False)
 
 
-def freeze_data(stress_test=False):
-    scenario = "Extreme Storm" if stress_test else "Calm Weather"
-    print(f"[*] Đóng băng dữ liệu DRL-PID | Kịch bản: {scenario}")
+def evaluate_monte_carlo(env, model, n_episodes=100):
+    # Quét 100 random seeds để lấy phương sai RMSE (Kiểm định độ bền vững)
+    mc_data = []
+    for seed in range(n_episodes):
+        # Chạy kiểm định cho Baseline PID
+        obs, _ = env.reset(seed=seed, options={"stress_test": True})
+        done = False
+        base_errors = []
+        while not done:
+            obs, _, term, trunc, _ = env.step(get_baseline_action())
+            base_errors.append(env.unwrapped.error_z)
+            done = term or trunc
+        base_rmse = np.sqrt(np.mean(np.square(base_errors)))
 
-    env = DronePIDEnv(render_mode=None, stress_test=stress_test)
-    model_path = os.path.join(project_root, "models", "drl_pid", "ppo_optimized.zip")
-    model = PPO.load(model_path, env=env)
+        # Chạy kiểm định cho DRL-PID trên cùng một hạt giống nhiễu (seed)
+        obs, _ = env.reset(seed=seed, options={"stress_test": True})
+        done = False
+        drl_errors = []
+        while not done:
+            action, _ = model.predict(obs, deterministic=True)
+            obs, _, term, trunc, _ = env.step(action)
+            drl_errors.append(env.unwrapped.error_z)
+            done = term or trunc
+        drl_rmse = np.sqrt(np.mean(np.square(drl_errors)))
 
-    # Chạy mô phỏng song song
-    df_base = run_simulation(env, is_baseline=True)
-    df_drl = run_simulation(env, model=model, is_baseline=False)
+        mc_data.append({"Seed": seed, "Base_RMSE": base_rmse, "DRL_RMSE": drl_rmse})
 
-    # Gộp dữ liệu lại
-    df_merged = pd.DataFrame(
-        {
-            "Time(s)": df_base["Time(s)"],
-            "Target_Z(m)": df_base["Target_Z(m)"],
-            "Base_Z(m)": df_base["Z(m)"],
-            "DRL_Z(m)": df_drl["Z(m)"],
-            "Base_Error(m)": df_base["Error(m)"],
-            "DRL_Error(m)": df_drl["Error(m)"],
-            "DRL_Kp": df_drl["Kp"],
-            "DRL_Ki": df_drl["Ki"],
-            "DRL_Kd": df_drl["Kd"],
-            "Base_QC": df_base["QC"],
-            "DRL_QC": df_drl["QC"],
-        }
-    )
+    df_mc = pd.DataFrame(mc_data)
+    df_mc.to_csv(os.path.join(SAVE_DIR, "monte_carlo_results.csv"), index=False)
 
-    # Lưu CSV
-    save_dir = os.path.join(project_root, "results", "trajectory_data", "drl_pid")
-    os.makedirs(save_dir, exist_ok=True)
-    file_name = "stress_true.csv" if stress_test else "stress_false.csv"
-    save_path = os.path.join(save_dir, file_name)
 
-    df_merged.to_csv(save_path, index=False)
-    print(f"    -> Đã xuất file: {save_path}")
+def evaluate_inference_time(env, model, n_samples=1000):
+    # Sử dụng xung nhịp phần cứng (perf_counter_ns) để đo độ trễ suy luận mạng nơ-ron
+    obs, _ = env.reset()
+    timings = []
+    for _ in range(n_samples):
+        start = time.perf_counter_ns()
+        model.predict(obs, deterministic=True)
+        end = time.perf_counter_ns()
+        timings.append((end - start) / 1e6)  # Quy đổi sang milli-giây
+
+    df_time = pd.DataFrame({"Inference_Time_ms": timings})
+    df_time.to_csv(os.path.join(SAVE_DIR, "inference_timings.csv"), index=False)
 
 
 def main():
     print("=" * 65)
-    print(" GENERATING TRAJECTORY DATA FOR DRL-PID ")
+    print(" INITIALIZING MULTI-TIER EVALUATION SUITE ")
     print("=" * 65)
-    freeze_data(stress_test=False)
-    freeze_data(stress_test=True)
-    print("=" * 65)
+
+    # Khởi tạo 2 trạng thái môi trường song song
+    env_calm = DronePIDEnv(stress_test=False)
+    env_storm = DronePIDEnv(stress_test=True)
+
+    model_path = os.path.join(DIR_CONFIG["models"], "drl_pid", "ppo_optimized.zip")
+    if not os.path.exists(model_path):
+        print(f"[ERROR] Model not found: {model_path}. Please run training first.")
+        return
+
+    model = PPO.load(model_path, env=env_calm)
+
+    print("[1/4] Generating nominal flight trajectories...")
+    evaluate_trajectory(env_calm, None, "nominal_base.csv")
+    evaluate_trajectory(env_calm, model, "nominal_drl.csv")
+
+    print("[2/4] Generating stress flight trajectories...")
+    evaluate_trajectory(env_storm, None, "stress_base.csv")
+    evaluate_trajectory(env_storm, model, "stress_drl.csv")
+
+    print("[3/4] Running Monte Carlo simulations (100 episodes)...")
+    evaluate_monte_carlo(env_storm, model, 100)
+
+    print("[4/4] Profiling inference latency (1000 samples)...")
+    evaluate_inference_time(env_calm, model, 1000)
+
+    print(f"[OK] Evaluation complete. Datasets isolated in: {SAVE_DIR}")
 
 
 if __name__ == "__main__":
