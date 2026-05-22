@@ -42,16 +42,12 @@ def run_3d_simulation(stress_test=False):
         while not done:
             action, _ = model.predict(obs, deterministic=True)
 
-            # Decode Scaling Factors
-            ke = np.interp(action[0], [-1, 1], [0.01, 1.0])
-            kde = np.interp(action[1], [-1, 1], [0.01, 1.0])
-            ku = np.interp(action[2], [-1, 1], [0.1, 10.0])
-
             obs, step_qc, terminated, truncated, info = env.step(action)
-            cumulative_qc += step_qc
             done = terminated or truncated
 
             unwrapped_env = env.unwrapped
+            ke, kde, ku = unwrapped_env.ke, unwrapped_env.kde, unwrapped_env.ku
+            cumulative_qc += step_qc
             step_count = unwrapped_env.steps
             time_s = step_count * unwrapped_env.dt
             z_error = unwrapped_env.error_z

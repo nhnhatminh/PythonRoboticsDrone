@@ -204,7 +204,8 @@ class DroneFLCEnv(gym.Env):
             self.current_kde += (target_kde - self.current_kde) * alpha
             self.current_ku += (target_ku - self.current_ku) * alpha
 
-        ke, kde, ku = self.current_ke, self.current_kde, self.current_ku
+        self.ke, self.kde, self.ku = self.current_ke, self.current_kde, self.current_ku
+        ke, kde, ku = self.ke, self.kde, self.ku
 
         # 2. Chuẩn hóa đầu vào Fuzzy [-1, 1]
         e_norm = np.clip(self.error_z * ke, -1, 1)

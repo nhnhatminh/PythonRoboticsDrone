@@ -42,14 +42,11 @@ def run_trajectory_episode(env, model=None, is_baseline=False):
         else:
             action, _ = model.predict(obs, deterministic=True)
 
-        # Giải mã các hệ số mở rộng (Scaling Factors) từ Action của SAC
-        ke = np.interp(action[0], [-1, 1], [0.01, 1.0])
-        kde = np.interp(action[1], [-1, 1], [0.01, 1.0])
-        ku = np.interp(action[2], [-1, 1], [0.1, 10.0])
-
         obs, step_qc, terminated, truncated, _ = env.step(action)
         done = terminated or truncated
+
         unwrapped = env.unwrapped
+        ke, kde, ku = unwrapped.ke, unwrapped.kde, unwrapped.ku
 
         data.append(
             {
