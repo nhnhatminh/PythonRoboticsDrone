@@ -8,6 +8,7 @@ from stable_baselines3.common.monitor import Monitor
 project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 sys.path.append(project_root)
 
+from config import DIR_CONFIG
 from envs.drl_flc_env import DroneFLCEnv
 
 
@@ -16,14 +17,11 @@ def main():
     print(" INITIATING CURRICULUM LEARNING FOR DRL-FLC ")
     print("=" * 65)
 
-    log_dir = os.path.join(project_root, "logs", "drl_flc")
+    log_dir = os.path.join(DIR_CONFIG["logs"], "drl_flc")
     os.makedirs(log_dir, exist_ok=True)
-    save_path = os.path.join(project_root, "models", "drl_flc")
+    save_path = os.path.join(DIR_CONFIG["models"], "drl_flc")
     os.makedirs(save_path, exist_ok=True)
 
-    # =================================================================
-    # PHASE 1: PRE-TRAINING (Học bay cơ bản trong môi trường tĩnh)
-    # =================================================================
     print("\n>>> PHASE 1: Learning basic hover in calm weather (stress_test=False)")
     env_p1 = Monitor(DroneFLCEnv(render_mode=None, stress_test=False), log_dir)
     eval_env_p1 = Monitor(DroneFLCEnv(render_mode=None, stress_test=False))
@@ -56,9 +54,6 @@ def main():
         total_timesteps=100000, callback=eval_callback_p1, tb_log_name="sac_flc_phase1"
     )
 
-    # =================================================================
-    # PHASE 2: FINE-TUNING (Kháng bão từ trọng số Phase 1)
-    # =================================================================
     print("\n>>> PHASE 2: Fine-tuning in extreme storm (stress_test=True)")
 
     # Nạp trọng số tốt nhất từ Phase 1
