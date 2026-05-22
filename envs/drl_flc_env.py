@@ -147,7 +147,7 @@ class DroneFLCEnv(gym.Env):
         self.min_thrust = -15.0
 
         # Trọng số Quality Cost (QC)
-        self.k_e, self.w_2, self.w_du, self.w_3, self.w_4 = 0.5, 0.05, 0.01, 5.0, 0.01
+        self.k_e, self.w_2, self.w_du, self.w_3, self.w_4 = 0.5, 0.05, 0.15, 5.0, 0.01
 
     def reset(self, seed=None, options=None):
         super().reset(seed=seed)
@@ -188,10 +188,23 @@ class DroneFLCEnv(gym.Env):
     def step(self, action):
         self.steps += 1
 
-        # 1. Giải mã Scaling Factors từ Action
-        ke = np.interp(action[0], [-1, 1], [0.01, 1.0])
-        kde = np.interp(action[1], [-1, 1], [0.01, 1.0])
-        ku = np.interp(action[2], [-1, 1], [0.1, 10.0])
+        # 1. Decode Scaling Factors from Action
+        target_ke = np.interp(action[0], [-1, 1], [0.01, 1.0])
+        target_kde = np.interp(action[1], [-1, 1], [0.01, 1.0])
+        target_ku = np.interp(action[2], [-1, 1], [0.1, 10.0])
+
+        # Bo loc thong thap cho cac he so can bang
+        if self.steps == 1:
+            self.current_ke = target_ke
+            self.current_kde = target_kde
+            self.current_ku = target_ku
+        else:
+            alpha = 0.7
+            self.current_ke += (target_ke - self.current_ke) * alpha
+            self.current_kde += (target_kde - self.current_kde) * alpha
+            self.current_ku += (target_ku - self.current_ku) * alpha
+
+        ke, kde, ku = self.current_ke, self.current_kde, self.current_ku
 
         # 2. Chuẩn hóa đầu vào Fuzzy [-1, 1]
         e_norm = np.clip(self.error_z * ke, -1, 1)

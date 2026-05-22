@@ -59,7 +59,7 @@ def run_3d_simulation(stress_test=False):
             actual_thrust = unwrapped_env.actual_thrust
 
             print(
-                f"Step: {step_count:03d} | Time: {time_s:4.1f}s | Z: {unwrapped_env.current_z:5.2m}m | "
+                f"Step: {step_count:03d} | Time: {time_s:4.1f}s | Z: {unwrapped_env.current_z:5.2f}m | "
                 f"Z_Error: {z_error:6.3f}m | Ke: {ke:5.3f}, Kde: {kde:5.3f}, Ku: {ku:5.2f} | "
                 f"Thrust: {actual_thrust:6.2f}N | QC: {step_qc:7.2f}"
             )
