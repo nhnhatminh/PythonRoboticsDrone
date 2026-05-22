@@ -6,7 +6,8 @@ from stable_baselines3.common.callbacks import EvalCallback
 from stable_baselines3.common.monitor import Monitor
 
 project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-sys.path.append(project_root)
+if project_root not in sys.path:
+    sys.path.append(project_root)
 
 from config import DIR_CONFIG
 from envs.drl_flc_env import DroneFLCEnv
@@ -17,12 +18,13 @@ def main():
     print(" INITIATING CURRICULUM LEARNING FOR DRL-FLC ")
     print("=" * 65)
 
+    # Dong bo thu muc
     log_dir = os.path.join(DIR_CONFIG["logs"], "drl_flc")
     os.makedirs(log_dir, exist_ok=True)
     save_path = os.path.join(DIR_CONFIG["models"], "drl_flc")
     os.makedirs(save_path, exist_ok=True)
 
-    print("\n>>> PHASE 1: Learning basic hover in calm weather (stress_test=False)")
+    print("\n>>> PHASE 1: Learning basic hover in calm weather")
     env_p1 = Monitor(DroneFLCEnv(render_mode=None, stress_test=False), log_dir)
     eval_env_p1 = Monitor(DroneFLCEnv(render_mode=None, stress_test=False))
 
@@ -36,6 +38,7 @@ def main():
         verbose=0,
     )
 
+    # Khoi tao kien truc SAC
     model = SAC(
         "MlpPolicy",
         env_p1,
@@ -54,15 +57,12 @@ def main():
         total_timesteps=100000, callback=eval_callback_p1, tb_log_name="sac_flc_phase1"
     )
 
-    print("\n>>> PHASE 2: Fine-tuning in extreme storm (stress_test=True)")
-
-    # Nạp trọng số tốt nhất từ Phase 1
+    print("\n>>> PHASE 2: Fine-tuning in extreme storm")
     best_p1_model_path = os.path.join(save_path, "phase1", "best_model.zip")
     if os.path.exists(best_p1_model_path):
         model = SAC.load(best_p1_model_path, env=None)
         print("=> Successfully loaded Phase 1 pre-trained model!")
 
-    # Chuyển sang môi trường siêu bão
     env_p2 = Monitor(DroneFLCEnv(render_mode=None, stress_test=True), log_dir)
     eval_env_p2 = Monitor(DroneFLCEnv(render_mode=None, stress_test=True))
     model.set_env(env_p2)
@@ -81,7 +81,6 @@ def main():
         total_timesteps=150000, callback=eval_callback_p2, tb_log_name="sac_flc_phase2"
     )
 
-    # Lưu model hoàn thiện
     best_model_default = os.path.join(save_path, "best_model.zip")
     optimized_model = os.path.join(save_path, "sac_optimized.zip")
     if os.path.exists(best_model_default):
