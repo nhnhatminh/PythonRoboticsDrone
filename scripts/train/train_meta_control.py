@@ -15,7 +15,7 @@ from envs.meta_control_env import MetaControlEnv
 
 def main():
     print("=" * 75)
-    print(" INITIATING CURRICULUM LEARNING FOR META-CONTROL (TASK 5) ")
+    print(" INITIATING CURRICULUM LEARNING FOR META-CONTROL")
     print("=" * 75)
 
     # Khởi tạo cây thư mục lưu trữ
@@ -58,7 +58,6 @@ def main():
         seed=42,
     )
 
-    # Tăng số lượng timestep so với các Task trước do bài toán phân bổ phức tạp hơn
     model.learn(
         total_timesteps=150000, callback=eval_callback_p1, tb_log_name="sac_meta_phase1"
     )

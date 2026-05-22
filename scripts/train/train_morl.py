@@ -14,7 +14,7 @@ from envs.morl_control_env import MORLControlEnv
 
 def main():
     print("=" * 75)
-    print(" INITIATING MULTI-OBJECTIVE DRL TRAINING (TASK 6 - CONDITIONED SAC) ")
+    print(" INITIATING MULTI-OBJECTIVE DRL TRAINING")
     print("=" * 75)
 
     # Khởi tạo cây thư mục lưu trữ cho MORL
@@ -59,7 +59,7 @@ def main():
         seed=42,
     )
 
-    # Thời gian huấn luyện cần kéo dài hơn Task 5 để quét mặt Pareto
+    # Thời gian huấn luyện cần kéo dài để quét mặt Pareto
     model.learn(
         total_timesteps=300000, callback=eval_callback_p1, tb_log_name="sac_morl_phase1"
     )

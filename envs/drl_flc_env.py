@@ -131,14 +131,20 @@ class DroneFLCEnv(gym.Env):
         # Action: [Ke, Kde, Ku] trong khoảng [-1, 1]
         self.action_space = spaces.Box(low=-1.0, high=1.0, shape=(3,), dtype=np.float32)
 
-        # State: [e, de, int_e, z_current]
+        # State: [e, de, int_e, z_current, actual_thrust]
         self.observation_space = spaces.Box(
-            low=-np.inf, high=np.inf, shape=(4,), dtype=np.float32
+            low=-np.inf, high=np.inf, shape=(5,), dtype=np.float32
         )
 
         # Hằng số vật lý
         self.m, self.g, self.dt = 0.2, 9.81, 0.1
         self.target_z = 10.0
+
+        # Các hệ số phi tuyến
+        self.c_d = 0.05
+        self.tau = 0.05
+        self.max_thrust = 15.0
+        self.min_thrust = -15.0
 
         # Trọng số Quality Cost (QC)
         self.k_e, self.w_2, self.w_du, self.w_3, self.w_4 = 0.5, 0.05, 0.01, 5.0, 0.01
@@ -163,11 +169,19 @@ class DroneFLCEnv(gym.Env):
         self.prev_u = 0.0
         self.steps = 0
         self.max_overshoot = 0.0
+
+        self.actual_thrust = self.m * self.g
         return self._get_obs(), {}
 
     def _get_obs(self):
         return np.array(
-            [self.error_z, self.dot_error_z, self.integral_error, self.current_z],
+            [
+                self.error_z,
+                self.dot_error_z,
+                self.integral_error,
+                self.current_z,
+                getattr(self, "actual_thrust", 0.0),
+            ],
             dtype=np.float32,
         )
 
@@ -175,9 +189,9 @@ class DroneFLCEnv(gym.Env):
         self.steps += 1
 
         # 1. Giải mã Scaling Factors từ Action
-        ke = np.interp(action[0], [-1, 1], [0.01, 1.0])  # Ke: Hệ số sai số
-        kde = np.interp(action[1], [-1, 1], [0.01, 1.0])  # Kde: Hệ số vi phân
-        ku = np.interp(action[2], [-1, 1], [0.1, 10.0])  # Ku: Hệ số đầu ra
+        ke = np.interp(action[0], [-1, 1], [0.01, 1.0])
+        kde = np.interp(action[1], [-1, 1], [0.01, 1.0])
+        ku = np.interp(action[2], [-1, 1], [0.1, 10.0])
 
         # 2. Chuẩn hóa đầu vào Fuzzy [-1, 1]
         e_norm = np.clip(self.error_z * ke, -1, 1)
@@ -187,23 +201,37 @@ class DroneFLCEnv(gym.Env):
         delta_u_fuzz = self.fuzzy_engine.inference(e_norm, de_norm)
         delta_u_phys = delta_u_fuzz * ku
 
-        # 4. PI-like: Lực đẩy tích lũy
+        # 4. PI-like: Lực đẩy tích lũy (Cập nhật tín hiệu điều khiển U)
         u_t = self.prev_u + delta_u_phys
 
-        # Giới hạn lực đẩy an toàn
+        # Giới hạn vùng an toàn cho tín hiệu Logic Mờ
         u_t = np.clip(u_t, -15.0, 15.0)
 
-        # Cập nhật động lực học
-        thrust = self.m * (self.g + u_t)
+        # Tính lực đẩy mục tiêu (Target thrust) từ tín hiệu Mờ
+        target_thrust = self.m * (self.g + u_t)
 
+        # 5. Thêm nhiễu môi trường
         if self.stress_test:
             time_t = self.steps * self.dt
             wind_noise = 2.0 * np.sin(time_t) + np.random.normal(0, 0.5)
         else:
             wind_noise = np.random.normal(0, 0.1)
 
-        thrust += wind_noise
-        acc_z = (thrust / self.m) - self.g
+        target_thrust += wind_noise
+
+        self.actual_thrust += (target_thrust - self.actual_thrust) * (
+            self.dt / self.tau
+        )
+
+        self.actual_thrust = np.clip(
+            self.actual_thrust, self.min_thrust, self.max_thrust
+        )
+
+        drag_force = -self.c_d * np.abs(self.v_z) * self.v_z
+
+        net_force = self.actual_thrust + drag_force - (self.m * self.g)
+        acc_z = net_force / self.m
+
         self.v_z += acc_z * self.dt
         self.current_z += self.v_z * self.dt
 

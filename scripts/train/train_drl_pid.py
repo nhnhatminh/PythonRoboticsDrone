@@ -39,7 +39,7 @@ def train():
     )
 
     # 3. Huấn luyện mô hình
-    print("Starting training DRL-PID (Task 1)...")
+    print("Starting training DRL-PID...")
     model.learn(total_timesteps=100000, tb_log_name="run_1")
 
     # 4. Lưu mô hình

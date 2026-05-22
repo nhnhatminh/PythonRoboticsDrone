@@ -12,7 +12,6 @@ if project_root not in sys.path:
 
 from config import DIR_CONFIG
 
-# Quy hoạch các thư mục xuất đồ họa học thuật theo đúng cấu trúc Task 1
 BASE_FIGURES_DIR = os.path.join(DIR_CONFIG["results_figures"], "drl_flc")
 TRACKING_DIR = os.path.join(BASE_FIGURES_DIR, "tracking")
 ERROR_DIR = os.path.join(BASE_FIGURES_DIR, "error")

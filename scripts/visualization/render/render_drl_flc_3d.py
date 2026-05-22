@@ -4,12 +4,13 @@ import numpy as np
 import matplotlib.pyplot as plt
 from stable_baselines3 import SAC
 
-# Back 3 levels: render -> visualization -> scripts -> root
 project_root = os.path.abspath(
     os.path.join(os.path.dirname(__file__), "..", "..", "..")
 )
-sys.path.append(project_root)
+if project_root not in sys.path:
+    sys.path.append(project_root)
 
+from config import DIR_CONFIG
 from envs.drl_flc_env import DroneFLCEnv
 
 
@@ -20,7 +21,7 @@ def run_3d_simulation(stress_test=False):
     print("=" * 85)
 
     env = DroneFLCEnv(render_mode="human", stress_test=stress_test)
-    model_path = os.path.join(project_root, "models", "drl_flc", "sac_optimized")
+    model_path = os.path.join(DIR_CONFIG["models"], "drl_flc", "sac_optimized")
 
     if not os.path.exists(model_path + ".zip"):
         print(f"[ERROR] Model not found at {model_path}.zip")
@@ -52,13 +53,15 @@ def run_3d_simulation(stress_test=False):
 
             unwrapped_env = env.unwrapped
             step_count = unwrapped_env.steps
+            time_s = step_count * unwrapped_env.dt
             z_error = unwrapped_env.error_z
 
-            # Synchronized Log Format
+            actual_thrust = unwrapped_env.actual_thrust
+
             print(
-                f"Step: {step_count:03d} | Z_Error: {z_error:6.3f}m | "
-                f"Ke: {ke:5.3f}, Kde: {kde:5.3f}, Ku: {ku:5.2f} | "
-                f"Step QC: {step_qc:7.2f}"
+                f"Step: {step_count:03d} | Time: {time_s:4.1f}s | Z: {unwrapped_env.current_z:5.2m}m | "
+                f"Z_Error: {z_error:6.3f}m | Ke: {ke:5.3f}, Kde: {kde:5.3f}, Ku: {ku:5.2f} | "
+                f"Thrust: {actual_thrust:6.2f}N | QC: {step_qc:7.2f}"
             )
 
             plt.pause(0.01)
@@ -76,7 +79,7 @@ def run_3d_simulation(stress_test=False):
 
 
 def main():
-    # run_3d_simulation(stress_test=False)
+    run_3d_simulation(stress_test=False)
     run_3d_simulation(stress_test=True)
 
 

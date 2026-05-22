@@ -13,7 +13,7 @@ if project_root not in sys.path:
 from config import DIR_CONFIG
 from envs.drl_pid_env import DronePIDEnv
 
-# Cấu trúc thư mục dữ liệu đầu ra biệt lập cho Task 1
+# Cấu trúc thư mục dữ liệu đầu ra biệt lập
 SAVE_DIR = os.path.join(DIR_CONFIG["results_trajectory"], "drl_pid")
 os.makedirs(SAVE_DIR, exist_ok=True)
 

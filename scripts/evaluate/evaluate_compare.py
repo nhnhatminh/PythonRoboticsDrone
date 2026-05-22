@@ -10,7 +10,7 @@ sys.path.append(project_root)
 
 from envs.drl_pid_env import DronePIDEnv
 from envs.drl_flc_env import DroneFLCEnv
-from envs.drl_lqr_env import DroneLQREnv  # Tích hợp Task 3
+from envs.drl_lqr_env import DroneLQREnv
 
 
 def run_simulation(env, model=None, static_action=None):
@@ -70,13 +70,13 @@ def generate_comparison_plot(stress_test=False):
         env_pid, model=None, static_action=static_pid_action
     )
 
-    print("[*] Running DRL-PID (Task 1)...")
+    print("[*] Running DRL-PID...")
     z_drl_pid = run_simulation(env_pid, model=drl_pid_model) if drl_pid_model else []
 
-    print("[*] Running DRL-FLC (Task 2)...")
+    print("[*] Running DRL-FLC...")
     z_drl_flc = run_simulation(env_flc, model=drl_flc_model) if drl_flc_model else []
 
-    print("[*] Running Adaptive DRL-LQR (Task 3)...")
+    print("[*] Running Adaptive DRL-LQR...")
     z_drl_lqr = run_simulation(env_lqr, model=drl_lqr_model) if drl_lqr_model else []
 
     # 5. Vẽ biểu đồ

@@ -20,7 +20,7 @@ from Quadrotor import Quadrotor
 
 
 class FuzzyEngine:
-    """Fuzzy Logic Engine kế thừa từ Task 2 để phục vụ chuyên gia FLC"""
+    """Fuzzy Logic Engine phục vụ chuyên gia FLC"""
 
     def __init__(self):
         self.mfs = {
