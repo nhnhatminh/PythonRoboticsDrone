@@ -6,8 +6,10 @@ from stable_baselines3.common.callbacks import EvalCallback
 from stable_baselines3.common.monitor import Monitor
 
 project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-sys.path.append(project_root)
+if project_root not in sys.path:
+    sys.path.append(project_root)
 
+from config import DIR_CONFIG
 from envs.drl_lqr_env import DroneLQREnv
 
 
@@ -16,13 +18,13 @@ def main():
     print(" INITIATING CURRICULUM LEARNING FOR DRL-LQR (META-AGENT) ")
     print("=" * 65)
 
-    log_dir = os.path.join(project_root, "logs", "drl_lqr")
+    log_dir = os.path.join(DIR_CONFIG["logs"], "drl_lqr")
     os.makedirs(log_dir, exist_ok=True)
-    save_path = os.path.join(project_root, "models", "drl_lqr")
+    save_path = os.path.join(DIR_CONFIG["models"], "drl_lqr")
     os.makedirs(save_path, exist_ok=True)
 
     # =================================================================
-    # PHASE 1: PRE-TRAINING (Học định tuyến ma trận Q, R môi trường tĩnh)
+    # PHASE 1: PRE-TRAINING
     # =================================================================
     print(
         "\n>>> PHASE 1: Tuning Optimal Q, R matrices in calm weather (stress_test=False)"
@@ -46,7 +48,7 @@ def main():
         learning_rate=3e-4,
         buffer_size=100000,
         batch_size=256,
-        ent_coef="auto",  # Tự động tinh chỉnh Entropy
+        ent_coef="auto",
         gamma=0.99,
         tau=0.005,
         tensorboard_log=log_dir,
@@ -59,7 +61,7 @@ def main():
     )
 
     # =================================================================
-    # PHASE 2: FINE-TUNING (Adaptive LQR kháng bão phi tuyến)
+    # PHASE 2: FINE-TUNING
     # =================================================================
     print("\n>>> PHASE 2: Adaptive LQR Fine-tuning in extreme storm (stress_test=True)")
 
@@ -68,7 +70,6 @@ def main():
         model = SAC.load(best_p1_model_path, env=None)
         print("=> Successfully loaded Phase 1 pre-trained Meta-Agent!")
 
-    # Chuyển sang môi trường nhiễu động
     env_p2 = Monitor(DroneLQREnv(render_mode=None, stress_test=True), log_dir)
     eval_env_p2 = Monitor(DroneLQREnv(render_mode=None, stress_test=True))
     model.set_env(env_p2)
