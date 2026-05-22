@@ -4,12 +4,13 @@ import numpy as np
 import matplotlib.pyplot as plt
 from stable_baselines3 import SAC
 
-# Lùi 3 cấp: render -> visualization -> scripts -> gốc
 project_root = os.path.abspath(
     os.path.join(os.path.dirname(__file__), "..", "..", "..")
 )
-sys.path.append(project_root)
+if project_root not in sys.path:
+    sys.path.append(project_root)
 
+from config import DIR_CONFIG
 from envs.drl_lqr_env import DroneLQREnv
 
 
@@ -20,7 +21,7 @@ def run_3d_simulation(stress_test=False):
     print("=" * 85)
 
     env = DroneLQREnv(render_mode="human", stress_test=stress_test)
-    model_path = os.path.join(project_root, "models", "drl_lqr", "sac_optimized")
+    model_path = os.path.join(DIR_CONFIG["models"], "drl_lqr", "sac_optimized")
 
     if not os.path.exists(model_path + ".zip"):
         print(f"[ERROR] Model not found at {model_path}.zip")
@@ -40,32 +41,28 @@ def run_3d_simulation(stress_test=False):
     try:
         while not done:
             action, _ = model.predict(obs, deterministic=True)
-
-            # Giải mã hệ số Scaling Factors (alpha)
-            alpha_q1 = np.interp(action[0], [-1, 1], [0.1, 10.0])
-            alpha_q2 = np.interp(action[1], [-1, 1], [0.1, 10.0])
-            alpha_q3 = np.interp(action[2], [-1, 1], [0.1, 10.0])
-            alpha_r = np.interp(action[3], [-1, 1], [0.1, 10.0])
-
-            # Tính trung bình hệ số Q để log hiển thị gọn gàng
-            q_avg_scale = (alpha_q1 + alpha_q2 + alpha_q3) / 3.0
-
             obs, step_qc, terminated, truncated, info = env.step(action)
-            cumulative_qc += step_qc
             done = terminated or truncated
 
             unwrapped_env = env.unwrapped
-            step_count = unwrapped_env.steps
-            z_error = unwrapped_env.error_z
+            # Trích xuất dữ liệu ma trận động
+            q_avg = (
+                unwrapped_env.q1_scale + unwrapped_env.q2_scale + unwrapped_env.q3_scale
+            ) / 3.0
+            r_scale = unwrapped_env.r_scale
 
-            # In log đồng bộ, 100% tiếng Anh
+            cumulative_qc += step_qc
+            step_count = unwrapped_env.steps
+            time_s = step_count * unwrapped_env.dt
+            z_error = unwrapped_env.error_z
+            actual_thrust = unwrapped_env.actual_thrust
+
             print(
-                f"Step: {step_count:03d} | Z_Error: {z_error:6.3f}m | "
-                f"Q_Scale: {q_avg_scale:4.1f}x, R_Scale: {alpha_r:4.1f}x | "
-                f"Step QC: {step_qc:7.2f}"
+                f"Step: {step_count:03d} | Time: {time_s:4.1f}s | Z: {unwrapped_env.current_z:5.2f}m | "
+                f"Z_Error: {z_error:6.3f}m | Q_Avg: {q_avg:5.2f}, R: {r_scale:5.2f} | "
+                f"Thrust: {actual_thrust:6.2f}N | QC: {step_qc:7.2f}"
             )
 
-            # Giữ nhịp Render 3D khớp với Frame Rate
             plt.pause(0.01)
 
     except KeyboardInterrupt:
