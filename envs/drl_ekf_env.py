@@ -103,10 +103,10 @@ class DroneEKFEnv(gym.Env):
         self.steps += 1
 
         # Giai ma tin hieu hanh dong DRL
-        target_q1 = np.interp(action[0], [-1.0, 1.0], [0.1, 10.0])
-        target_q2 = np.interp(action[1], [-1.0, 1.0], [0.1, 10.0])
-        target_r1 = np.interp(action[2], [-1.0, 1.0], [0.1, 10.0])
-        target_r2 = np.interp(action[3], [-1.0, 1.0], [0.1, 10.0])
+        target_q1 = np.interp(action[0], [-1.0, 1.0], [0.01, 10.0])
+        target_q2 = np.interp(action[1], [-1.0, 1.0], [0.01, 10.0])
+        target_r1 = np.interp(action[2], [-1.0, 1.0], [0.1, 100.0])
+        target_r2 = np.interp(action[3], [-1.0, 1.0], [0.1, 100.0])
 
         # Loc thong thap chong rung ma tran
         if self.steps == 1:
@@ -171,12 +171,10 @@ class DroneEKFEnv(gym.Env):
         if self.render_mode == "human":
             self.drone.update_pose(0.0, 0.0, self.true_z, 0.0, 0.0, 0.0)
 
-        # Mo phong do luong tu cam bien
         z_meas = self.true_z + np.random.normal(0.0, self.sigma_z)
         acc_meas = acc_z + np.random.normal(0.0, self.sigma_acc)
         Y_k = np.array([[z_meas], [acc_meas]])
 
-        # EKF Buoc 1: Du bao (Prediction Step)
         est_drag_force = -self.c_d * np.abs(self.est_X[1, 0]) * self.est_X[1, 0]
         est_acc = (self.actual_thrust + est_drag_force) / self.m - self.g
 
@@ -184,20 +182,19 @@ class DroneEKFEnv(gym.Env):
         z_pred = self.est_X[0, 0] + self.est_X[1, 0] * self.dt
         X_pred = np.array([[z_pred], [vz_pred]])
 
-        # Tinh toan Jacobian cho phuong trinh trang thai
-        df_dvz = 1.0 - 2.0 * (self.c_d / self.m) * np.abs(self.est_X[1, 0]) * self.dt
+        est_vz = self.est_X[1, 0]
+        df_dvz = 1.0 - (2.0 * self.c_d * np.abs(est_vz) / self.m) * self.dt
         F_k = np.array([[1.0, self.dt], [0.0, df_dvz]], dtype=np.float32)
         P_pred = F_k @ self.est_P @ F_k.T + Q_k
 
-        # EKF Buoc 2: Cap nhat do luong (Update Step)
         z_meas_pred = X_pred[0, 0]
+        pred_vz = X_pred[1, 0]
         acc_meas_pred = (
-            self.actual_thrust - self.c_d * np.abs(X_pred[1, 0]) * X_pred[1, 0]
+            self.actual_thrust - self.c_d * np.abs(pred_vz) * pred_vz
         ) / self.m - self.g
         H_X_pred = np.array([[z_meas_pred], [acc_meas_pred]])
 
-        # Tinh toan Jacobian cho phuong trinh do luong
-        dh_dvz = -2.0 * (self.c_d / self.m) * np.abs(X_pred[1, 0])
+        dh_dvz = -2.0 * self.c_d * np.abs(pred_vz) / self.m
         H_k = np.array([[1.0, 0.0], [0.0, dh_dvz]], dtype=np.float32)
 
         S_k = H_k @ P_pred @ H_k.T + R_k
