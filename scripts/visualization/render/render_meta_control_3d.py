@@ -4,30 +4,31 @@ import numpy as np
 import matplotlib.pyplot as plt
 from stable_baselines3 import SAC
 
-# Lùi 3 cấp: render -> visualization -> scripts -> gốc
 project_root = os.path.abspath(
     os.path.join(os.path.dirname(__file__), "..", "..", "..")
 )
-sys.path.append(project_root)
+if project_root not in sys.path:
+    sys.path.append(project_root)
 
+from config import DIR_CONFIG
 from envs.meta_control_env import MetaControlEnv
 
 
 def run_3d_simulation(stress_test=False):
     scenario = "Extreme Storm" if stress_test else "Calm Weather"
-    print("=" * 95)
+    print("=" * 85)
     print(f" EVALUATING TRAINED AGENT (META-CONTROL) 3D | {scenario} ")
-    print("=" * 95)
+    print("=" * 85)
 
     env = MetaControlEnv(render_mode="human", stress_test=stress_test)
-    model_path = os.path.join(project_root, "models", "meta_control", "sac_optimized")
+    model_path = os.path.join(DIR_CONFIG["models"], "meta_control", "sac_optimized")
 
     if not os.path.exists(model_path + ".zip"):
         print(f"[ERROR] Model not found at {model_path}.zip")
         return
 
     model = SAC.load(model_path, env=env)
-    print("[OK] Meta-Agent loaded successfully.")
+    print("[OK] Agent loaded successfully.")
 
     obs, info = env.reset()
     done = False
@@ -39,42 +40,40 @@ def run_3d_simulation(stress_test=False):
 
     try:
         while not done:
-            # Lấy hành động từ mô hình đã hội tụ
             action, _ = model.predict(obs, deterministic=True)
-
-            # Cập nhật môi trường
-            obs, step_qc, terminated, truncated, info = env.step(action)
-            cumulative_qc += step_qc
+            obs, step_qc, terminated, truncated, _ = env.step(action)
             done = terminated or truncated
 
-            # Lấy dữ liệu chi tiết từ môi trường gốc
             unwrapped_env = env.unwrapped
+            cumulative_qc += step_qc
+
             step_count = unwrapped_env.steps
+            time_s = step_count * unwrapped_env.dt
             z_error = unwrapped_env.error_z
-            u_total = unwrapped_env.prev_u
+            actual_thrust = unwrapped_env.actual_thrust
 
-            # Trích xuất 3 trọng số hòa trộn từ dictionary info
-            w_pid, w_flc, w_lqr = info["weights"]
+            # Chuyen doi trong so sang % hien thi telemetry
+            pct_pid = unwrapped_env.w_pid * 100.0
+            pct_flc = unwrapped_env.w_flc * 100.0
+            pct_lqr = unwrapped_env.w_lqr * 100.0
 
-            # In log đồng bộ, 100% tiếng Anh, làm nổi bật tỷ lệ % của 3 chuyên gia
             print(
-                f"Step: {step_count:03d} | Z_Err: {z_error:6.3f}m | "
-                f"W_PID: {w_pid*100:4.1f}% W_FLC: {w_flc*100:4.1f}% W_LQR: {w_lqr*100:4.1f}% | "
-                f"U_Tot: {u_total:6.2f}N | QC: {step_qc:7.2f}"
+                f"Step: {step_count:03d} | Time: {time_s:4.1f}s | Z: {unwrapped_env.current_z:5.2f}m | "
+                f"Z_Err: {z_error:6.3f}m | PID: {pct_pid:4.1f}%, FLC: {pct_flc:4.1f}%, LQR: {pct_lqr:4.1f}% | "
+                f"Thrust: {actual_thrust:5.2f}N | QC: {step_qc:6.2f}"
             )
 
-            # Giữ nhịp Render 3D khớp với Frame Rate (Chống nghẽn CPU)
             plt.pause(0.01)
 
     except KeyboardInterrupt:
         print("\n[!] Simulation stopped by user.")
     finally:
-        print("-" * 95)
+        print("-" * 85)
         print("META-CONTROL 3D SIMULATION FINISHED!")
         print(f"Total Steps        : {env.unwrapped.steps}")
         print(f"Max Overshoot (OS) : {env.unwrapped.max_overshoot:.3f} m")
         print(f"Cumulative QC      : {cumulative_qc:.2f}")
-        print("=" * 95)
+        print("=" * 85)
         plt.close("all")
 
 
