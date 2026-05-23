@@ -1,132 +1,168 @@
 import os
 import sys
 import pandas as pd
+import numpy as np
 import matplotlib.pyplot as plt
+import seaborn as sns
 
-# Lùi 2 cấp về project gốc
 project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+if project_root not in sys.path:
+    sys.path.append(project_root)
+
+from config import DIR_CONFIG
+
+BASE_FIGURES_DIR = os.path.join(DIR_CONFIG["results_figures"], "meta_control")
+TRACKING_DIR = os.path.join(BASE_FIGURES_DIR, "tracking")
+ERROR_DIR = os.path.join(BASE_FIGURES_DIR, "error")
+GAINS_DIR = os.path.join(BASE_FIGURES_DIR, "gains")
+ANALYSIS_DIR = os.path.join(BASE_FIGURES_DIR, "analysis")
+
+for path in [TRACKING_DIR, ERROR_DIR, GAINS_DIR, ANALYSIS_DIR]:
+    os.makedirs(path, exist_ok=True)
 
 
-def generate_meta_dashboard(stress_test=False):
-    scenario = "Extreme Storm (Nonlinear)" if stress_test else "Calm Weather"
-    file_name = "stress_true.csv" if stress_test else "stress_false.csv"
+def generate_time_series_plots():
+    print("[*] Generating Meta-Control Time-Series Academic Figures...")
 
-    data_path = os.path.join(
-        project_root, "results", "trajectory_data", "meta_control", file_name
-    )
-    save_dir = os.path.join(project_root, "results", "figures", "meta_control")
-    os.makedirs(save_dir, exist_ok=True)
-    save_path = os.path.join(save_dir, f"meta_dashboard_stress_{stress_test}.png")
+    for stress in [False, True]:
+        scenario_file = "stress_true.csv" if stress else "stress_false.csv"
+        scenario_title = "Extreme Storm" if stress else "Calm Weather"
+        save_suffix = "stress" if stress else "nominal"
 
-    if not os.path.exists(data_path):
-        print(f"[ERROR] Data not found: {data_path}. Run evaluate script first.")
-        return
+        data_path = os.path.join(
+            DIR_CONFIG["results_trajectory"], "meta_control", scenario_file
+        )
+        if not os.path.exists(data_path):
+            print(f"[WARNING] Telemetry data missing at: {data_path}. Skipping.")
+            continue
 
-    df = pd.read_csv(data_path)
-    time = df["Time(s)"]
+        df = pd.read_csv(data_path)
+        time = df["Time(s)"]
 
-    # Dashboard 4 tầng cho Meta-Control
-    fig, axs = plt.subplots(4, 1, figsize=(16, 16), sharex=True)
-    fig.suptitle(
-        f"Unified DRL Meta-Control Dashboard (Soft-MoE)\nScenario: {scenario}",
-        fontsize=20,
-        fontweight="bold",
-        y=0.97,
-    )
+        # 1. Bieu do bam quy dao Z
+        plt.figure(figsize=(11, 5))
+        plt.plot(time, df["Target_Z(m)"], "k--", label="Target Altitude", linewidth=2)
+        plt.plot(
+            time,
+            df["Z(m)"],
+            label="Unified DRL Meta-Control",
+            color="#1ABC9C",
+            linewidth=2.5,
+        )
+        plt.title(
+            f"Trajectory Tracking Response Profile\nFramework: Unified Meta-Control | Scenario: {scenario_title}",
+            fontsize=13,
+            fontweight="bold",
+        )
+        plt.xlabel("Time (s)", fontweight="bold")
+        plt.ylabel("Altitude Z (m)", fontweight="bold")
+        plt.legend(loc="upper right")
+        plt.grid(True, linestyle="--", alpha=0.6)
+        plt.savefig(
+            os.path.join(TRACKING_DIR, f"{save_suffix}_tracking.png"),
+            dpi=300,
+            bbox_inches="tight",
+        )
+        plt.close()
 
-    # Subplot 1: Altitude Tracking
-    axs[0].plot(
-        time,
-        df["Target_Z(m)"],
-        label="Target Altitude",
-        color="#27AE60",
-        linestyle="--",
-        linewidth=2,
-    )
-    axs[0].plot(
-        time, df["Z(m)"], label="Meta-Control Altitude", color="#2C3E50", linewidth=2.5
-    )
-    axs[0].set_ylabel("Altitude (m)", fontweight="bold")
-    axs[0].legend(loc="upper right")
-    axs[0].grid(True, linestyle="--", alpha=0.7)
-    axs[0].set_title("1. Trajectory Tracking Performance", fontsize=14, loc="left")
+        # 2. Bieu do sai so vi tri
+        plt.figure(figsize=(11, 5))
+        plt.plot(
+            time,
+            df["Error(m)"],
+            label="Meta-Control Residual Error",
+            color="#E67E22",
+            linewidth=2,
+        )
+        plt.axhline(0, color="black", linestyle="-", alpha=0.4, linewidth=1)
+        plt.title(
+            f"Tracking Error Convergence Profile\nScenario: {scenario_title}",
+            fontsize=13,
+            fontweight="bold",
+        )
+        plt.xlabel("Time (s)", fontweight="bold")
+        plt.ylabel("Error (m)", fontweight="bold")
+        plt.legend(loc="upper right")
+        plt.grid(True, linestyle="--", alpha=0.6)
+        plt.savefig(
+            os.path.join(ERROR_DIR, f"{save_suffix}_error.png"),
+            dpi=300,
+            bbox_inches="tight",
+        )
+        plt.close()
 
-    # Subplot 2: Error
-    axs[1].plot(
-        time, df["Error(m)"], label="Tracking Error", color="#E74C3C", linewidth=2
-    )
-    axs[1].axhline(0, color="black", linewidth=1, linestyle="-")
-    axs[1].set_ylabel("Error (m)", fontweight="bold")
-    axs[1].legend(loc="upper right")
-    axs[1].grid(True, linestyle="--", alpha=0.7)
-    axs[1].set_title("2. Tracking Error Over Time", fontsize=14, loc="left")
+        # 3. BIEU DO CHONG MIEN: Phan bo trong so Meta-Weights (Gains)
+        plt.figure(figsize=(11, 5))
+        labels = [
+            "PID Expert Contribution",
+            "FLC Expert Contribution",
+            "LQR Expert Contribution",
+        ]
+        colors = ["#34495E", "#E74C3C", "#2980B9"]
 
-    # Subplot 3: Lực đẩy đề xuất từ chuyên gia (Proposals) vs Lực đẩy tổng hợp (Total)
-    axs[2].plot(
-        time,
-        df["U_PID(N)"],
-        label="PID Proposal",
-        color="#3498DB",
-        linestyle=":",
-        alpha=0.6,
-    )
-    axs[2].plot(
-        time,
-        df["U_FLC(N)"],
-        label="FLC Proposal",
-        color="#9B59B6",
-        linestyle=":",
-        alpha=0.6,
-    )
-    axs[2].plot(
-        time,
-        df["U_LQR(N)"],
-        label="LQR Proposal",
-        color="#E67E22",
-        linestyle=":",
-        alpha=0.6,
-    )
-    axs[2].plot(
-        time, df["U_TOTAL(N)"], label="Blended U_Total", color="#2ECC71", linewidth=2.5
-    )
-    axs[2].set_ylabel("Thrust (N)", fontweight="bold")
-    axs[2].legend(loc="upper right", ncol=4)
-    axs[2].grid(True, linestyle="--", alpha=0.7)
-    axs[2].set_title(
-        "3. Expert Proposals vs. Blended Control Effort", fontsize=14, loc="left"
-    )
+        # Chuyen doi sang ti le phan tram % de do thi truc quan
+        y_pid = df["W_PID"] * 100.0
+        y_flc = df["W_FLC"] * 100.0
+        y_lqr = df["W_LQR"] * 100.0
 
-    # Subplot 4: Phân phối trọng số (Stacked Area Chart)
-    axs[3].stackplot(
-        time,
-        df["W_PID(%)"],
-        df["W_FLC(%)"],
-        df["W_LQR(%)"],
-        labels=["Weight PID", "Weight FLC", "Weight LQR"],
-        colors=["#3498DB", "#9B59B6", "#E67E22"],
-        alpha=0.8,
-    )
-    axs[3].set_ylabel("Confidence Weight", fontweight="bold")
-    axs[3].set_xlabel("Time (s)", fontsize=12, fontweight="bold")
-    axs[3].set_ylim(0, 1)
-    axs[3].legend(loc="upper right", ncol=3)
-    axs[3].grid(True, linestyle="--", alpha=0.5)
-    axs[3].set_title(
-        "4. Meta-Agent Softmax Weight Distribution (Soft-MoE)", fontsize=14, loc="left"
-    )
+        plt.stackplot(
+            time, y_pid, y_flc, y_lqr, labels=labels, colors=colors, alpha=0.85
+        )
+        plt.title(
+            f"Dynamic Expert Controllers Blending Selection Profile\nScenario: {scenario_title}",
+            fontsize=13,
+            fontweight="bold",
+        )
+        plt.xlabel("Time (s)", fontweight="bold")
+        plt.ylabel("Policy Allocation Weight (%)", fontweight="bold")
+        plt.ylim(0, 100)
+        plt.legend(loc="lower left")
+        plt.grid(True, linestyle=":", alpha=0.5)
+        plt.savefig(
+            os.path.join(GAINS_DIR, f"{save_suffix}_expert_blending.png"),
+            dpi=300,
+            bbox_inches="tight",
+        )
+        plt.close()
 
-    # Tinh chỉnh layout và xuất file
-    plt.tight_layout()
-    fig.subplots_adjust(top=0.93)
-    plt.savefig(save_path, dpi=300, bbox_inches="tight")
-    print(f"[+] Dashboard exported: {save_path}")
+    print("[OK] Time-series plots exported.")
 
-    plt.show()
+
+def generate_statistical_plots():
+    print("[*] Generating Meta-Control Statistical Analysis Figures...")
+    trajectory_dir = os.path.join(DIR_CONFIG["results_trajectory"], "meta_control")
+    latency_path = os.path.join(trajectory_dir, "inference_timings.csv")
+
+    if os.path.exists(latency_path):
+        df_latency = pd.read_csv(latency_path)
+        plt.figure(figsize=(7, 6))
+        sns.violinplot(
+            y="Inference_Time_ms",
+            data=df_latency,
+            color="#2ECC71",
+            inner="quartile",
+            cut=0,
+        )
+        plt.title(
+            "Neural Network Inference Latency Distribution\nUnified Meta-Framework",
+            fontsize=12,
+            fontweight="bold",
+        )
+        plt.ylabel("Inference Time (ms)", fontweight="bold")
+        plt.grid(True, linestyle="--", alpha=0.5)
+        save_path = os.path.join(ANALYSIS_DIR, "inference_violin.png")
+        plt.savefig(save_path, dpi=300, bbox_inches="tight")
+        plt.close()
+        print(f"    -> Exported: {save_path}")
 
 
 def main():
-    generate_meta_dashboard(stress_test=False)
-    generate_meta_dashboard(stress_test=True)
+    print("=" * 65)
+    print(" EXECUTING ACADEMIC PLOTTING PIPELINE FOR META-CONTROL ")
+    print("=" * 65)
+    generate_time_series_plots()
+    generate_statistical_plots()
+    print("[OK] All individual figures generated and sorted.")
 
 
 if __name__ == "__main__":
