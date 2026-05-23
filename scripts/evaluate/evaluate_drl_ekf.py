@@ -1,26 +1,29 @@
 import os
 import sys
+import time
 import numpy as np
 import pandas as pd
-from stable_baselines3 import PPO
+from stable_baselines3 import SAC
 
-# Lùi 2 cấp về project gốc
 project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-sys.path.append(project_root)
+if project_root not in sys.path:
+    sys.path.append(project_root)
 
-from envs.drl_pid_env import DronePIDEnv
+from config import DIR_CONFIG
+from envs.drl_ekf_env import DroneEKFEnv
+
+DATA_SAVE_DIR = os.path.join(DIR_CONFIG["results_trajectory"], "drl_ekf")
+os.makedirs(DATA_SAVE_DIR, exist_ok=True)
 
 
-def run_simulation(env, model=None, is_baseline=False):
-    """Chạy mô phỏng 1 episode và thu thập dữ liệu"""
+def run_trajectory_episode(env, model=None, is_baseline=False):
+    """Trích xuất dữ liệu quỹ đạo và đo lường mức độ bất định của EKF"""
     obs, _ = env.reset()
     done = False
     data = []
 
-    # Action tĩnh cho Baseline (Kp=5.65, Ki=0.074, Kd=2.95)
-    static_action = np.array(
-        [(5.65 / 5.0) - 1.0, (0.074 / 0.05) - 1.0, (2.95 / 2.5) - 1.0], dtype=np.float32
-    )
+    # Action tĩnh cho Baseline EKF (alpha = 1.0 -> Giữ nguyên ma trận nhiễu Q_base, R_base)
+    static_action = np.array([-0.81818, -0.81818, -0.81818, -0.81818], dtype=np.float32)
 
     while not done:
         if is_baseline:
@@ -28,24 +31,27 @@ def run_simulation(env, model=None, is_baseline=False):
         else:
             action, _ = model.predict(obs, deterministic=True)
 
-        # Giải mã thông số
-        kp = (action[0] + 1.0) * 5.0
-        ki = (action[1] + 1.0) * 0.05
-        kd = (action[2] + 1.0) * 2.5
-
         obs, step_qc, terminated, truncated, _ = env.step(action)
         done = terminated or truncated
 
-        unwrapped_env = env.unwrapped
+        unwrapped = env.unwrapped
+
+        # Trích xuất hệ số tỉ lệ trung bình và độ bất định
+        q_avg_scale = (unwrapped.q1_scale + unwrapped.q2_scale) / 2.0
+        r_avg_scale = (unwrapped.r1_scale + unwrapped.r2_scale) / 2.0
+        trace_P = np.trace(unwrapped.est_P)
+        true_error = unwrapped.target_z - unwrapped.true_z
+
         data.append(
             {
-                "Time(s)": unwrapped_env.steps * unwrapped_env.dt,
-                "Target_Z(m)": unwrapped_env.target_z,
-                "Z(m)": unwrapped_env.current_z,
-                "Kp": kp,
-                "Ki": ki,
-                "Kd": kd,
-                "Error(m)": unwrapped_env.error_z,
+                "Time(s)": unwrapped.steps * unwrapped.dt,
+                "Target_Z(m)": unwrapped.target_z,
+                "Z(m)": unwrapped.true_z,
+                "Z_est(m)": unwrapped.est_X[0, 0],
+                "Trace_P": trace_P,
+                "Q_Scale": q_avg_scale,
+                "R_Scale": r_avg_scale,
+                "Error(m)": true_error,
                 "QC": step_qc,
             }
         )
@@ -53,54 +59,121 @@ def run_simulation(env, model=None, is_baseline=False):
     return pd.DataFrame(data)
 
 
-def freeze_data(stress_test=False):
-    scenario = "Extreme Storm" if stress_test else "Calm Weather"
-    # Sửa log in ra thành tiếng Anh
-    print(f"[*] Freezing DRL-PID data | Scenario: {scenario}")
+def execute_trajectory_assessment(model_path):
+    print("[*] Running Trajectory and Uncertainty Tracking Assessment...")
+    model = SAC.load(model_path)
 
-    env = DronePIDEnv(render_mode=None, stress_test=stress_test)
-    model_path = os.path.join(project_root, "models", "drl_pid", "ppo_optimized.zip")
-    model = PPO.load(model_path, env=env)
+    for stress in [False, True]:
+        scenario_label = "true" if stress else "false"
+        env = DroneEKFEnv(render_mode=None, stress_test=stress)
 
-    # Chạy mô phỏng song song
-    df_base = run_simulation(env, is_baseline=True)
-    df_drl = run_simulation(env, model=model, is_baseline=False)
+        df_base = run_trajectory_episode(env, is_baseline=True)
+        df_drl = run_trajectory_episode(env, model=model, is_baseline=False)
 
-    # Gộp dữ liệu lại
-    df_merged = pd.DataFrame(
-        {
-            "Time(s)": df_base["Time(s)"],
-            "Target_Z(m)": df_base["Target_Z(m)"],
-            "Base_Z(m)": df_base["Z(m)"],
-            "DRL_Z(m)": df_drl["Z(m)"],
-            "Base_Error(m)": df_base["Error(m)"],
-            "DRL_Error(m)": df_drl["Error(m)"],
-            "DRL_Kp": df_drl["Kp"],
-            "DRL_Ki": df_drl["Ki"],
-            "DRL_Kd": df_drl["Kd"],
-            "Base_QC": df_base["QC"],
-            "DRL_QC": df_drl["QC"],
-        }
-    )
+        max_len = max(len(df_base), len(df_drl))
+        master_time = np.arange(max_len) * env.unwrapped.dt
 
-    # Lưu CSV
-    save_dir = os.path.join(project_root, "results", "trajectory_data", "drl_pid")
-    os.makedirs(save_dir, exist_ok=True)
-    file_name = "stress_true.csv" if stress_test else "stress_false.csv"
-    save_path = os.path.join(save_dir, file_name)
+        df_merged = pd.DataFrame(
+            {
+                "Time(s)": master_time,
+                "Target_Z(m)": env.unwrapped.target_z,
+                "Base_Z(m)": pd.Series(df_base["Z(m)"]),
+                "DRL_Z(m)": pd.Series(df_drl["Z(m)"]),
+                "Base_Trace_P": pd.Series(df_base["Trace_P"]),
+                "DRL_Trace_P": pd.Series(df_drl["Trace_P"]),
+                "Base_Error(m)": pd.Series(df_base["Error(m)"]),
+                "DRL_Error(m)": pd.Series(df_drl["Error(m)"]),
+                "DRL_Q_Scale": pd.Series(df_drl["Q_Scale"]),
+                "DRL_R_Scale": pd.Series(df_drl["R_Scale"]),
+                "Base_QC": pd.Series(df_base["QC"]),
+                "DRL_QC": pd.Series(df_drl["QC"]),
+            }
+        )
 
-    df_merged.to_csv(save_path, index=False)
-    # Sửa log in ra thành tiếng Anh
-    print(f"    -> File exported: {save_path}")
+        save_path = os.path.join(DATA_SAVE_DIR, f"stress_{scenario_label}.csv")
+        df_merged.to_csv(save_path, index=False)
+        print(f"    -> Exported: {save_path}")
+
+
+def execute_monte_carlo_robustness(model_path, num_seeds=100):
+    print(f"[*] Running Monte Carlo Robustness Test ({num_seeds} Seeds)...")
+    model = SAC.load(model_path)
+    env = DroneEKFEnv(render_mode=None, stress_test=True)
+
+    static_action = np.array([-0.81818, -0.81818, -0.81818, -0.81818], dtype=np.float32)
+    results = []
+
+    for idx in range(num_seeds):
+        seed = int(2026 + idx)
+
+        obs, _ = env.reset(seed=seed)
+        done, base_errors = False, []
+        while not done:
+            obs, _, term, trunc, _ = env.step(static_action)
+            # Obs[0] là sai số ước lượng. Ta cần trích xuất sai số Ground Truth để đánh giá khách quan
+            true_error = env.unwrapped.target_z - env.unwrapped.true_z
+            base_errors.append(true_error)
+            done = term or trunc
+        base_rmse = np.sqrt(np.mean(np.square(base_errors)))
+
+        obs, _ = env.reset(seed=seed)
+        done, drl_errors = False, []
+        while not done:
+            action, _ = model.predict(obs, deterministic=True)
+            obs, _, term, trunc, _ = env.step(action)
+            true_error = env.unwrapped.target_z - env.unwrapped.true_z
+            drl_errors.append(true_error)
+            done = term or trunc
+        drl_rmse = np.sqrt(np.mean(np.square(drl_errors)))
+
+        results.append(
+            {"Seed": seed, "Base_RMSE": base_rmse, "DRL_Warm_RMSE": drl_rmse}
+        )
+
+    df_mc = pd.DataFrame(results)
+    save_path = os.path.join(DATA_SAVE_DIR, "monte_carlo_results.csv")
+    df_mc.to_csv(save_path, index=False)
+    print(f"    -> Exported Statistical Data: {save_path}")
+
+
+def execute_latency_profiling(model_path, samples=1000):
+    print(f"[*] Profiling Inference Latency Over {samples} Samples...")
+    env = DroneEKFEnv(render_mode=None, stress_test=False)
+    model = SAC.load(model_path)
+
+    obs, _ = env.reset()
+    timings = []
+
+    for _ in range(10):
+        _ = model.predict(obs, deterministic=True)
+
+    for _ in range(samples):
+        start_time = time.perf_counter()
+        _, _ = model.predict(obs, deterministic=True)
+        end_time = time.perf_counter()
+
+        timings.append((end_time - start_time) * 1000.0)
+
+    df_latency = pd.DataFrame({"Inference_Time_ms": timings})
+    save_path = os.path.join(DATA_SAVE_DIR, "inference_timings.csv")
+    df_latency.to_csv(save_path, index=False)
+    print(f"    -> Exported Hardware Telemetry: {save_path}")
 
 
 def main():
     print("=" * 65)
-    print(" GENERATING TRAJECTORY DATA FOR DRL-PID ")
+    print(" UNIFIED MULTI-TIER EVALUATION PIPELINE FOR DRL-EKF ")
     print("=" * 65)
-    freeze_data(stress_test=False)
-    freeze_data(stress_test=True)
-    print("=" * 65)
+
+    model_path = os.path.join(DIR_CONFIG["models"], "drl_ekf", "sac_optimized.zip")
+    if not os.path.exists(model_path):
+        print(f"[ERROR] Optimized SAC model weights missing at: {model_path}")
+        return
+
+    execute_trajectory_assessment(model_path)
+    execute_monte_carlo_robustness(model_path, num_seeds=100)
+    execute_latency_profiling(model_path, samples=1000)
+    print("[OK] All assessment stages completed successfully.")
 
 
 if __name__ == "__main__":

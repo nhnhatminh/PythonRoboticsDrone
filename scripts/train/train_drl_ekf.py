@@ -5,10 +5,11 @@ from stable_baselines3 import SAC
 from stable_baselines3.common.callbacks import EvalCallback
 from stable_baselines3.common.monitor import Monitor
 
-# Cấu hình đường dẫn project
 project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-sys.path.append(project_root)
+if project_root not in sys.path:
+    sys.path.append(project_root)
 
+from config import DIR_CONFIG
 from envs.drl_ekf_env import DroneEKFEnv
 
 
@@ -17,19 +18,12 @@ def main():
     print(" INITIATING CURRICULUM LEARNING FOR DRL-EKF (META-ESTIMATOR) ")
     print("=" * 75)
 
-    # Cấu hình thư mục lưu trữ log và model
-    log_dir = os.path.join(project_root, "logs", "drl_ekf")
+    log_dir = os.path.join(DIR_CONFIG["logs"], "drl_ekf")
     os.makedirs(log_dir, exist_ok=True)
 
-    save_path = os.path.join(project_root, "models", "drl_ekf")
+    save_path = os.path.join(DIR_CONFIG["models"], "drl_ekf")
     os.makedirs(save_path, exist_ok=True)
 
-    phase1_save_path = os.path.join(save_path, "phase1")
-    os.makedirs(phase1_save_path, exist_ok=True)
-
-    # =================================================================
-    # PHASE 1: PRE-TRAINING (Học lọc nhiễu cảm biến môi trường tĩnh)
-    # =================================================================
     print(
         "\n>>> PHASE 1: Tuning Optimal Q, R matrices in calm weather (stress_test=False)"
     )
@@ -39,7 +33,7 @@ def main():
 
     eval_callback_p1 = EvalCallback(
         eval_env_p1,
-        best_model_save_path=phase1_save_path,
+        best_model_save_path=os.path.join(save_path, "phase1"),
         log_path=log_dir,
         eval_freq=5000,
         deterministic=True,
@@ -66,12 +60,9 @@ def main():
         total_timesteps=100000, callback=eval_callback_p1, tb_log_name="sac_ekf_phase1"
     )
 
-    # =================================================================
-    # PHASE 2: FINE-TUNING (Kháng bão phi tuyến & Tối ưu Jacobian)
-    # =================================================================
     print("\n>>> PHASE 2: Adaptive EKF Fine-tuning in extreme storm (stress_test=True)")
 
-    best_p1_model_path = os.path.join(phase1_save_path, "best_model.zip")
+    best_p1_model_path = os.path.join(save_path, "phase1", "best_model.zip")
     if os.path.exists(best_p1_model_path):
         model = SAC.load(best_p1_model_path, env=None)
         print("=> Successfully loaded Phase 1 pre-trained Meta-Estimator!")
