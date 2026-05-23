@@ -1,162 +1,263 @@
 import os
 import sys
 import pandas as pd
+import numpy as np
 import matplotlib.pyplot as plt
+import seaborn as sns
 
-# Cấu hình đường dẫn project
 project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+if project_root not in sys.path:
+    sys.path.append(project_root)
+
+from config import DIR_CONFIG
+
+# Quy hoach thu muc do hoa theo dung tieu chuan he thong
+BASE_FIGURES_DIR = os.path.join(DIR_CONFIG["results_figures"], "drl_ekf")
+TRACKING_DIR = os.path.join(BASE_FIGURES_DIR, "tracking")
+ERROR_DIR = os.path.join(BASE_FIGURES_DIR, "error")
+GAINS_DIR = os.path.join(BASE_FIGURES_DIR, "gains")
+ANALYSIS_DIR = os.path.join(BASE_FIGURES_DIR, "analysis")
+
+for path in [TRACKING_DIR, ERROR_DIR, GAINS_DIR, ANALYSIS_DIR]:
+    os.makedirs(path, exist_ok=True)
 
 
-def generate_ekf_dashboard(stress_test=False):
-    scenario_name = "Extreme Storm (Nonlinear)" if stress_test else "Calm Weather"
-    file_name = "stress_true.csv" if stress_test else "stress_false.csv"
+def generate_time_series_plots():
+    print("[*] Generating DRL-EKF Time-Series Academic Figures...")
 
-    # Cấu hình đường dẫn I/O
-    data_path = os.path.join(
-        project_root, "results", "trajectory_data", "task4_ekf", file_name
-    )
-    save_dir = os.path.join(project_root, "results", "thesis_plots", "task4_ekf")
-    os.makedirs(save_dir, exist_ok=True)
-    save_path = os.path.join(save_dir, f"ekf_dashboard_stress_{stress_test}.png")
+    for stress in [False, True]:
+        scenario_file = "stress_true.csv" if stress else "stress_false.csv"
+        scenario_title = "Extreme Storm" if stress else "Calm Weather"
+        save_suffix = "stress" if stress else "nominal"
 
-    if not os.path.exists(data_path):
-        print(f"[ERROR] Không tìm thấy file dữ liệu tại: {data_path}")
-        print(
-            "Hãy chạy 'python scripts/evaluate/eval_task4_ekf.py' trước để sinh dữ liệu."
+        data_path = os.path.join(
+            DIR_CONFIG["results_trajectory"], "drl_ekf", scenario_file
         )
-        return
+        if not os.path.exists(data_path):
+            print(f"[WARNING] Telemetry data missing at: {data_path}. Skipping.")
+            continue
 
-    # 1. Đọc dữ liệu CSV
-    df = pd.read_csv(data_path)
-    time = df["Time(s)"]
+        df = pd.read_csv(data_path)
+        time = df["Time(s)"]
 
-    # 2. Khởi tạo giao diện Dashboard (4x1)
-    fig, axs = plt.subplots(4, 1, figsize=(14, 14), sharex=True)
-    fig.suptitle(
-        f"Task 4: DRL-EKF Meta-Estimator Dashboard\nScenario: {scenario_name}",
-        fontsize=18,
-        fontweight="bold",
-        y=0.98,
-    )
+        # 1. Bieu do bam quy dao thuc te (Tracking Performance)
+        plt.figure(figsize=(11, 5))
+        plt.plot(time, df["Target_Z(m)"], "k--", label="Target Altitude", linewidth=2)
+        plt.plot(
+            time,
+            df["Base_Z(m)"],
+            label="Baseline EKF (Static Noise Matrices)",
+            color="#E74C3C",
+            linestyle=":",
+            linewidth=2,
+        )
+        plt.plot(
+            time,
+            df["DRL_Z(m)"],
+            label="DRL-EKF (SAC Adaptive)",
+            color="#8E44AD",
+            linewidth=2.5,
+        )
+        plt.title(
+            f"Ground Truth Trajectory Tracking Performance under Non-linear Drag\nScenario: {scenario_title}",
+            fontsize=13,
+            fontweight="bold",
+        )
+        plt.xlabel("Time (s)", fontweight="bold")
+        plt.ylabel("True Altitude Z (m)", fontweight="bold")
+        plt.legend(loc="upper right")
+        plt.grid(True, linestyle="--", alpha=0.6)
+        plt.savefig(
+            os.path.join(TRACKING_DIR, f"{save_suffix}_tracking.png"),
+            dpi=300,
+            bbox_inches="tight",
+        )
+        plt.close()
 
-    # --- Subplot 1: Trajectory Tracking ---
-    axs[0].plot(
-        time,
-        df["Target_Z(m)"],
-        label="Target Altitude",
-        color="#27AE60",
-        linestyle="--",
-        linewidth=2,
-    )
-    axs[0].plot(
-        time,
-        df["True_Z(m)"],
-        label="True Altitude (Ground Truth)",
-        color="#2C3E50",
-        linewidth=2.5,
-    )
-    axs[0].plot(
-        time,
-        df["Est_Z(m)"],
-        label="Estimated Altitude (EKF)",
-        color="#E74C3C",
-        linestyle=":",
-        linewidth=2.5,
-    )
-    axs[0].set_ylabel("Altitude (m)", fontsize=12, fontweight="bold")
-    axs[0].legend(loc="upper right", fontsize=10)
-    axs[0].grid(True, linestyle="--", alpha=0.7)
-    axs[0].set_title("1. Trajectory & Estimation Tracking", fontsize=14, loc="left")
+        # 2. Bieu do hoi tu sai so vi tri Ground Truth (Error)
+        plt.figure(figsize=(11, 5))
+        plt.plot(
+            time,
+            df["Base_Error(m)"],
+            label="Baseline Estimation Error",
+            color="#C0392B",
+            linestyle=":",
+            linewidth=2,
+        )
+        plt.plot(
+            time,
+            df["DRL_Error(m)"],
+            label="DRL-EKF Estimation Error",
+            color="#F39C12",
+            linewidth=2,
+        )
+        plt.axhline(0, color="black", linestyle="-", alpha=0.4, linewidth=1)
+        plt.title(
+            f"True State Tracking Error Convergence Profile\nScenario: {scenario_title}",
+            fontsize=13,
+            fontweight="bold",
+        )
+        plt.xlabel("Time (s)", fontweight="bold")
+        plt.ylabel("Error (m)", fontweight="bold")
+        plt.legend(loc="upper right")
+        plt.grid(True, linestyle="--", alpha=0.6)
+        plt.savefig(
+            os.path.join(ERROR_DIR, f"{save_suffix}_error.png"),
+            dpi=300,
+            bbox_inches="tight",
+        )
+        plt.close()
 
-    # --- Subplot 2: Error Analysis ---
-    axs[1].plot(
-        time,
-        df["Error_True(m)"],
-        label="True Error (Target - True)",
-        color="#8E44AD",
-        linewidth=2,
-    )
-    axs[1].plot(
-        time,
-        df["Error_Est(m)"],
-        label="Estimated Error (Target - Est)",
-        color="#F39C12",
-        linestyle="--",
-        linewidth=2,
-    )
-    axs[1].set_ylabel("Error (m)", fontsize=12, fontweight="bold")
-    axs[1].legend(loc="upper right", fontsize=10)
-    axs[1].grid(True, linestyle="--", alpha=0.7)
-    axs[1].set_title("2. True Error vs. Estimated Error", fontsize=14, loc="left")
+        # 3. Bieu do danh gia do bat dinh cua bo loc (Trace of Covariance Matrix P)
+        plt.figure(figsize=(11, 5))
+        plt.plot(
+            time,
+            df["Base_Trace_P"],
+            label="Baseline tr(P)",
+            color="#7F8C8D",
+            linestyle="--",
+            linewidth=2,
+        )
+        plt.plot(
+            time,
+            df["DRL_Trace_P"],
+            label="DRL-EKF tr(P)",
+            color="#27AE60",
+            linewidth=2.5,
+        )
+        plt.title(
+            f"Filter Uncertainty Evaluation via Matrix Covariance Trace\nScenario: {scenario_title}",
+            fontsize=13,
+            fontweight="bold",
+        )
+        plt.xlabel("Time (s)", fontweight="bold")
+        plt.ylabel("Trace(P) Value", fontweight="bold")
+        plt.legend(loc="upper right")
+        plt.grid(True, linestyle="--", alpha=0.6)
+        plt.savefig(
+            os.path.join(ANALYSIS_DIR, f"{save_suffix}_covariance_trace.png"),
+            dpi=300,
+            bbox_inches="tight",
+        )
+        plt.close()
 
-    # --- Subplot 3: EKF Uncertainty (Trace of Covariance P) ---
-    axs[2].plot(
-        time,
-        df["Trace_P"],
-        label="Trace(P) - Uncertainty Level",
-        color="#D35400",
-        linewidth=2,
-    )
-    axs[2].set_ylabel("Trace(P)", fontsize=12, fontweight="bold")
-    axs[2].legend(loc="upper right", fontsize=10)
-    axs[2].grid(True, linestyle="--", alpha=0.7)
-    axs[2].set_title(
-        "3. EKF Internal Uncertainty (Trace of Covariance Matrix P)",
-        fontsize=14,
-        loc="left",
-    )
+        # 4. Bieu do su bien thien dong cua ma tran he so nhieu (Gains)
+        plt.figure(figsize=(11, 5))
+        plt.plot(
+            time,
+            df["DRL_Q_Scale"],
+            label="Q Matrix Scaling Factor (Process Noise)",
+            color="#2980B9",
+            linewidth=2,
+        )
+        plt.plot(
+            time,
+            df["DRL_R_Scale"],
+            label="R Matrix Scaling Factor (Measurement Noise)",
+            color="#D35400",
+            linewidth=2,
+        )
+        plt.title(
+            f"Meta-Estimator Dynamic Covariance Scaling Adaptation Profile\nScenario: {scenario_title}",
+            fontsize=13,
+            fontweight="bold",
+        )
+        plt.xlabel("Time (s)", fontweight="bold")
+        plt.ylabel("Scaling Factor Value", fontweight="bold")
+        plt.legend(loc="upper right")
+        plt.grid(True, linestyle="--", alpha=0.6)
+        plt.savefig(
+            os.path.join(GAINS_DIR, f"{save_suffix}_gains.png"),
+            dpi=300,
+            bbox_inches="tight",
+        )
+        plt.close()
 
-    # --- Subplot 4: Meta-Agent Control Actions (Q and R Scaling) ---
-    axs[3].plot(
-        time, df["Q_Scale_Z"], label="Q Scale (Z Model)", color="#C0392B", linewidth=1.5
-    )
-    axs[3].plot(
-        time,
-        df["Q_Scale_Vz"],
-        label="Q Scale (Vz Model)",
-        color="#E67E22",
-        linewidth=1.5,
-    )
-    axs[3].plot(
-        time,
-        df["R_Scale_Z"],
-        label="R Scale (Altimeter)",
-        color="#2980B9",
-        linewidth=1.5,
-    )
-    axs[3].plot(
-        time,
-        df["R_Scale_Acc"],
-        label="R Scale (Accelerometer)",
-        color="#16A085",
-        linewidth=1.5,
-    )
-    axs[3].set_ylabel("Scaling Factor", fontsize=12, fontweight="bold")
-    axs[3].set_xlabel("Time (s)", fontsize=14, fontweight="bold")
-    axs[3].legend(loc="upper right", ncol=2, fontsize=10)
-    axs[3].grid(True, linestyle="--", alpha=0.7)
-    axs[3].set_title(
-        "4. Meta-Agent Dynamic Actions (Q and R Covariance Scaling)",
-        fontsize=14,
-        loc="left",
-    )
+    print("[OK] Time-series plots exported.")
 
-    # 3. Căn chỉnh layout và lưu biểu đồ
-    plt.tight_layout()
-    fig.subplots_adjust(top=0.92)  # Dịch tiêu đề tổng lên
 
-    plt.savefig(save_path, dpi=300, bbox_inches="tight")
-    print("-" * 65)
-    print(f"[+] Đã xuất thành công bản đồ họa: {save_path}")
-    print("-" * 65)
-    plt.show()
+def generate_statistical_plots():
+    print("[*] Generating DRL-EKF Statistical Analysis Figures...")
+
+    trajectory_dir = os.path.join(DIR_CONFIG["results_trajectory"], "drl_ekf")
+    mc_path = os.path.join(trajectory_dir, "monte_carlo_results.csv")
+    latency_path = os.path.join(trajectory_dir, "inference_timings.csv")
+
+    # Boxplot kiem chung Monte Carlo tu 100 seeds ngau nhien
+    if os.path.exists(mc_path):
+        df_mc = pd.read_csv(mc_path)
+        plt.figure(figsize=(8, 6))
+
+        df_melted = df_mc.melt(
+            id_vars=["Seed"],
+            value_vars=["Base_RMSE", "DRL_Warm_RMSE"],
+            var_name="Estimator",
+            value_name="RMSE",
+        )
+        df_melted["Estimator"] = df_melted["Estimator"].replace(
+            {
+                "Base_RMSE": "Static EKF (Baseline)",
+                "DRL_Warm_RMSE": "DRL-EKF (Proposed)",
+            }
+        )
+
+        sns.boxplot(
+            x="Estimator",
+            y="RMSE",
+            hue="Estimator",
+            data=df_melted,
+            palette=["#A2D9CE", "#F5CBA7"],
+            width=0.5,
+            legend=False,
+        )
+        plt.yscale("log")
+        plt.title(
+            "Monte Carlo Analysis: Ground Truth RMSE Profile (100 Seeds)",
+            fontsize=12,
+            fontweight="bold",
+        )
+        plt.ylabel("RMSE (m) [Log Scale]", fontweight="bold")
+        plt.xlabel("Estimation Architecture", fontweight="bold")
+        plt.grid(True, which="both", linestyle="--", alpha=0.5)
+
+        save_path = os.path.join(ANALYSIS_DIR, "monte_carlo_boxplot.png")
+        plt.savefig(save_path, dpi=300, bbox_inches="tight")
+        plt.close()
+        print(f"    -> Exported: {save_path}")
+
+    # Violin plot mat do xung nhip tinh toan thoi gian thuc
+    if os.path.exists(latency_path):
+        df_latency = pd.read_csv(latency_path)
+        plt.figure(figsize=(7, 6))
+
+        sns.violinplot(
+            y="Inference_Time_ms",
+            data=df_latency,
+            color="#5DADE2",
+            inner="quartile",
+            cut=0,
+        )
+        plt.title(
+            "Neural Network Inference Latency Distribution (SAC)",
+            fontsize=12,
+            fontweight="bold",
+        )
+        plt.ylabel("Inference Time (ms)", fontweight="bold")
+        plt.grid(True, linestyle="--", alpha=0.5)
+
+        save_path = os.path.join(ANALYSIS_DIR, "inference_violin.png")
+        plt.savefig(save_path, dpi=300, bbox_inches="tight")
+        plt.close()
+        print(f"    -> Exported: {save_path}")
 
 
 def main():
-    # Chọn kịch bản: True (Nhiễu động), False (Tĩnh lặng)
-    STRESS_TEST = True
-
-    generate_ekf_dashboard(stress_test=STRESS_TEST)
+    print("=" * 65)
+    print(" EXECUTING ACADEMIC PLOTTING PIPELINE FOR DRL-EKF ")
+    print("=" * 65)
+    generate_time_series_plots()
+    generate_statistical_plots()
+    print("[OK] All individual figures generated and sorted.")
 
 
 if __name__ == "__main__":
