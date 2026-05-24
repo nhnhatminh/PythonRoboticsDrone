@@ -188,6 +188,8 @@ class MORLControlEnv(gym.Env):
         exp_a = np.exp(action)
         weights = exp_a / np.sum(exp_a)
 
+        self.w_pid, self.w_flc, self.w_lqr = weights[0], weights[1], weights[2]
+
         self.u_proposals = self._get_expert_proposals()
         u_total = np.dot(weights, self.u_proposals)
         u_total = np.clip(u_total, -15.0, 15.0)

@@ -5,145 +5,199 @@ import numpy as np
 import pandas as pd
 from stable_baselines3 import SAC
 
-# Thiết lập đường dẫn hệ thống để import môi trường
 project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-sys.path.append(project_root)
+if project_root not in sys.path:
+    sys.path.append(project_root)
 
+from config import DIR_CONFIG
 from envs.morl_control_env import MORLControlEnv
 
+DATA_SAVE_DIR = os.path.join(DIR_CONFIG["results_trajectory"], "morl_control")
+os.makedirs(DATA_SAVE_DIR, exist_ok=True)
 
-def run_episode(env, model, omega, stress_test=True):
-    """
-    Thực thi một chu kỳ mô phỏng với một vector ưu tiên omega cụ thể.
-    Đồng thời đo đạc thời gian suy luận (Inference Time).
-    """
-    # Khởi tạo môi trường với vector omega cố định cho episode này
-    obs, _ = env.reset(options={"omega": omega})
+
+def run_priority_episode(env, model, omega_preference):
+    """Mo phong 1 episode voi vector uu tien cu the de trich xuat chuoi thoi gian"""
+    obs, _ = env.reset(options={"omega": omega_preference})
     done = False
     data = []
-    inference_times = []
 
     while not done:
-        # Đo thời gian bắt đầu suy luận
-        start_time = time.perf_counter()
-
-        # Tác tử SAC dự đoán hành động dựa trên trạng thái vật lý và omega
         action, _ = model.predict(obs, deterministic=True)
-
-        # Tính toán thời gian thực thi của mạng Nơ-ron
-        inference_times.append(time.perf_counter() - start_time)
-
-        # Cập nhật môi trường
-        obs, reward, terminated, truncated, info = env.step(action)
+        obs, scalar_reward, terminated, truncated, info = env.step(action)
         done = terminated or truncated
 
-        # Trích xuất dữ liệu từ môi trường
         unwrapped = env.unwrapped
-        vector_r = info["vector_reward"]  # [R_precision, R_energy, R_smoothness]
+        vec_r = info.get("vector_reward", np.zeros(3))
 
         data.append(
             {
                 "Time(s)": unwrapped.steps * unwrapped.dt,
+                "Target_Z(m)": unwrapped.target_z,
                 "Z(m)": unwrapped.current_z,
                 "Error(m)": unwrapped.error_z,
-                "U_Total(N)": unwrapped.prev_u,
-                "R_Precision": vector_r[0],
-                "R_Energy": vector_r[1],
-                "R_Smoothness": vector_r[2],
-                "W_PID": info["weights"][0],
-                "W_FLC": info["weights"][1],
-                "W_LQR": info["weights"][2],
+                "R_Precision": vec_r[0],
+                "R_Energy": vec_r[1],
+                "R_Smoothness": vec_r[2],
+                "U_TOTAL": unwrapped.prev_u,
+                "W_PID": unwrapped.w_pid,
+                "W_FLC": unwrapped.w_flc,
+                "W_LQR": unwrapped.w_lqr,
+                "Scalar_Reward": scalar_reward,
             }
         )
 
-    df = pd.DataFrame(data)
-    avg_inference = np.mean(inference_times)
+    return pd.DataFrame(data)
 
-    # Tính toán các chỉ số tổng hợp cho phân tích Pareto
-    summary = {
-        "omega": omega,
-        "cum_r_precision": df["R_Precision"].sum(),
-        "cum_r_energy": df["R_Energy"].sum(),
-        "cum_r_smoothness": df["R_Smoothness"].sum(),
-        "rmse": np.sqrt(np.mean(df["Error(m)"] ** 2)),
-        "avg_inference_ms": avg_inference * 1000,
+
+def execute_preference_trajectories(model_path):
+    print("[*] Running Target Scenarios for Preference Trajectories...")
+    model = SAC.load(model_path)
+    env = MORLControlEnv(render_mode=None, stress_test=True)
+
+    scenarios = {
+        "test_priority_precision.csv": np.array([0.8, 0.1, 0.1], dtype=np.float32),
+        "test_priority_energy.csv": np.array([0.1, 0.8, 0.1], dtype=np.float32),
+        "test_priority_smoothness.csv": np.array([0.1, 0.1, 0.8], dtype=np.float32),
+        "test_balanced.csv": np.array(
+            [1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0], dtype=np.float32
+        ),
     }
 
-    return df, summary
+    for filename, omega in scenarios.items():
+        df = run_priority_episode(env, model, omega)
+        save_path = os.path.join(DATA_SAVE_DIR, filename)
+        df.to_csv(save_path, index=False)
+        print(f"    -> Exported Preference Scenario [{filename}] to CSV.")
+
+
+def execute_pareto_front_sampling(model_path, num_samples=150):
+    print(f"[*] Sampling {num_samples} Points to Construct Pareto Front Curves...")
+    model = SAC.load(model_path)
+    env = MORLControlEnv(render_mode=None, stress_test=True)
+    pareto_data = []
+
+    for i in range(num_samples):
+        raw_omega = np.random.exponential(scale=1.0, size=3)
+        omega = (raw_omega / np.sum(raw_omega)).astype(np.float32)
+
+        obs, _ = env.reset(options={"omega": omega})
+        done = False
+
+        ep_errors = []
+        ep_u2 = []
+        ep_du2 = []
+
+        # Bien luu tru trang thai d u_t buoc truoc de sua loi logic phan ra sai lech tin hieu rung giat
+        last_u = 0.0
+
+        while not done:
+            unwrapped = env.unwrapped
+            if unwrapped.steps > 0:
+                last_u = unwrapped.prev_u
+
+            action, _ = model.predict(obs, deterministic=True)
+            obs, _, term, trunc, _ = env.step(action)
+            done = term or trunc
+
+            ep_errors.append(unwrapped.error_z)
+            ep_u2.append(unwrapped.prev_u**2)
+
+            if unwrapped.steps > 1:
+                # Sua xac dang phep tru d u_t dong thoi gian thuc
+                ep_du2.append((unwrapped.prev_u - last_u) ** 2)
+
+        rmse = np.sqrt(np.mean(np.square(ep_errors)))
+        mean_energy = np.mean(ep_u2)
+        mean_chattering = np.mean(ep_du2) if len(ep_du2) > 0 else 0.0
+
+        pareto_data.append(
+            {
+                "Omega_P": omega[0],
+                "Omega_E": omega[1],
+                "Omega_S": omega[2],
+                "RMSE": rmse,
+                "Energy_Metric": mean_energy,
+                "Chattering_Metric": mean_chattering,
+            }
+        )
+
+    df_pareto = pd.DataFrame(pareto_data)
+    save_path = os.path.join(DATA_SAVE_DIR, "pareto_front_data.csv")
+    df_pareto.to_csv(save_path, index=False)
+    print(f"    -> Exported Corrected Pareto Front Dataset: {save_path}")
+
+
+def execute_monte_carlo_robustness(model_path, num_seeds=100):
+    print(
+        f"[*] Running Monte Carlo Robustness Test ({num_seeds} Seeds) for Balanced MORL..."
+    )
+    model = SAC.load(model_path)
+    env = MORLControlEnv(render_mode=None, stress_test=True)
+    balanced_omega = np.array([1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0], dtype=np.float32)
+    results = []
+
+    for idx in range(num_seeds):
+        seed = int(2026 + idx)
+        obs, _ = env.reset(seed=seed, options={"omega": balanced_omega})
+        done, errors = False, []
+
+        while not done:
+            action, _ = model.predict(obs, deterministic=True)
+            obs, _, term, trunc, _ = env.step(action)
+            errors.append(env.unwrapped.error_z)
+            done = term or trunc
+
+        rmse = np.sqrt(np.mean(np.square(errors)))
+        results.append({"Seed": seed, "MORL_Balanced_RMSE": rmse})
+
+    df_mc = pd.DataFrame(results)
+    save_path = os.path.join(DATA_SAVE_DIR, "monte_carlo_results.csv")
+    df_mc.to_csv(save_path, index=False)
+    print(f"    -> Exported Monte Carlo Statistical Data: {save_path}")
+
+
+def execute_latency_profiling(model_path, samples=1000):
+    print(f"[*] Profiling MORL Network Inference Latency Over {samples} Samples...")
+    env = MORLControlEnv(render_mode=None, stress_test=False)
+    model = SAC.load(model_path)
+    balanced_omega = np.array([1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0], dtype=np.float32)
+
+    obs, _ = env.reset(options={"omega": balanced_omega})
+    timings = []
+
+    for _ in range(10):
+        _ = model.predict(obs, deterministic=True)
+
+    for _ in range(samples):
+        start_time = time.perf_counter()
+        _, _ = model.predict(obs, deterministic=True)
+        end_time = time.perf_counter()
+        timings.append((end_time - start_time) * 1000.0)
+
+    df_latency = pd.DataFrame({"Inference_Time_ms": timings})
+    save_path = os.path.join(DATA_SAVE_DIR, "inference_timings.csv")
+    df_latency.to_csv(save_path, index=False)
+    print(f"    -> Exported Hardware Telemetry: {save_path}")
 
 
 def main():
-    print("=" * 80)
-    print(" EVALUATING MULTI-OBJECTIVE MODEL: ZERO-SHOT INTERPOLATION ")
-    print("=" * 80)
+    print("=" * 75)
+    print(" UNIFIED MULTI-TIER EVALUATION PIPELINE FOR MORL CONTROL ")
+    print("=" * 75)
 
-    # Khởi tạo môi trường và tải mô hình tối ưu
-    env = MORLControlEnv(render_mode=None, stress_test=True)
     model_path = os.path.join(
-        project_root, "models", "morl_control", "sac_morl_optimized.zip"
+        DIR_CONFIG["models"], "morl_control", "sac_morl_optimized.zip"
     )
-
     if not os.path.exists(model_path):
-        print(f"[ERROR] Model not found: {model_path}")
+        print(f"[ERROR] Optimized MORL weights missing at: {model_path}")
         return
 
-    model = SAC.load(model_path)
-
-    # Tạo thư mục lưu trữ kết quả
-    save_dir = os.path.join(project_root, "results", "trajectory_data", "morl_control")
-    os.makedirs(save_dir, exist_ok=True)
-
-    # -----------------------------------------------------------------
-    # PHẦN 1: THỬ NGHIỆM CÁC VECTOR ƯU TIÊN BIÊN (EDGE CASES)
-    # -----------------------------------------------------------------
-    test_omegas = {
-        "priority_precision": [1.0, 0.0, 0.0],
-        "priority_energy": [0.0, 1.0, 0.0],
-        "priority_smoothness": [0.0, 0.0, 1.0],
-        "balanced": [0.33, 0.33, 0.34],
-    }
-
-    print("[*] Running Interpolation Tests...")
-    for name, omega in test_omegas.items():
-        df, _ = run_episode(env, model, np.array(omega, dtype=np.float32))
-        file_path = os.path.join(save_dir, f"test_{name}.csv")
-        df.to_csv(file_path, index=False)
-        print(f"    -> Saved results for {name} to: {file_path}")
-
-    # -----------------------------------------------------------------
-    # PHẦN 2: THU THẬP DỮ LIỆU MẶT BIÊN PARETO (PARETO FRONT DATA)
-    # -----------------------------------------------------------------
-    print("\n[*] Sampling 100 random preference vectors for Pareto Front analysis...")
-    pareto_data = []
-
-    for i in range(100):
-        # Lấy mẫu omega ngẫu nhiên từ phân phối Dirichlet
-        random_omega = np.random.dirichlet([1.0, 1.0, 1.0]).astype(np.float32)
-        _, summary = run_episode(env, model, random_omega)
-        pareto_data.append(
-            {
-                "w_pre": random_omega[0],
-                "w_ene": random_omega[1],
-                "w_smo": random_omega[2],
-                "obj_precision": summary["cum_r_precision"],
-                "obj_energy": summary["cum_r_energy"],
-                "obj_smoothness": summary["cum_r_smoothness"],
-                "RMSE": summary["rmse"],
-                "Inference_ms": summary["avg_inference_ms"],
-            }
-        )
-        if (i + 1) % 20 == 0:
-            print(f"    Completed {i+1}/100 episodes...")
-
-    # Lưu dữ liệu Pareto
-    pareto_df = pd.DataFrame(pareto_data)
-    pareto_path = os.path.join(save_dir, "pareto_front_data.csv")
-    pareto_df.to_csv(pareto_path, index=False)
-
-    print("-" * 80)
-    print(f"PARETO DATASET GENERATED: {pareto_path}")
-    print(f"Average Inference Time: {pareto_df['Inference_ms'].mean():.4f} ms")
-    print("=" * 80)
+    execute_preference_trajectories(model_path)
+    execute_pareto_front_sampling(model_path, num_samples=150)
+    execute_monte_carlo_robustness(model_path, num_seeds=100)
+    execute_latency_profiling(model_path, samples=1000)
+    print("[OK] All MORL assessment stages completed successfully.")
 
 
 if __name__ == "__main__":
