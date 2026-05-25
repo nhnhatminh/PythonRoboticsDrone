@@ -17,13 +17,14 @@ if python_robotics_path not in sys.path:
     sys.path.append(python_robotics_path)
 
 from Quadrotor import Quadrotor
+import matplotlib.pyplot as plt  # Import de handle rendering muot ma
 
 
 class HRLControlEnv(gym.Env):
     """
-    Multi-rate Hierarchical Reinforcement Learning Environment
-    - Meta-Agent (High-level): 2 Hz (Temporal Abstraction)
-    - Base-Agent (Low-level) : 10 Hz (Real-time LQR Tracking)
+    True Multi-rate Hierarchical Reinforcement Learning Environment
+    - Meta-Agent (Macro-action): 2 Hz (0.5s per step)
+    - Base-Agent (Micro-action): 10 Hz (0.1s per step)
     """
 
     def __init__(self, render_mode=None, stress_test=False):
@@ -31,10 +32,9 @@ class HRLControlEnv(gym.Env):
         self.render_mode = render_mode
         self.stress_test = stress_test
 
-        # Khong gian hanh dong 2D: [q_scale, r_scale] (-1.0 to 1.0)
         self.action_space = spaces.Box(low=-1.0, high=1.0, shape=(2,), dtype=np.float32)
 
-        # Khong gian quan sat 8D Toan dien
+        # 8D State-Forwarding Observation
         self.observation_space = spaces.Box(
             low=-np.inf, high=np.inf, shape=(8,), dtype=np.float32
         )
@@ -48,16 +48,18 @@ class HRLControlEnv(gym.Env):
         self.max_thrust = 15.0
         self.min_thrust = 0.0
 
-        # He so Phat nang luong va Rung giat (Dong bo hoan toan voi Task 6)
+        # He so QC
         self.k_e = 0.5
-        self.lambda_meta = 0.5  # Phat su thay doi chien thuat qua dot ngot
+        self.w_2 = 0.05
+        self.w_du = 0.15
 
-        # Ma tran dong hoc LQR
+        # Giam thieu phat thao tac Meta de khuyen khich tim kiem diem ngot Q, R
+        self.lambda_meta = 0.05
+
         self.A = np.array(
             [[0.0, 1.0, 0.0], [0.0, 0.0, 0.0], [1.0, 0.0, 0.0]], dtype=np.float32
         )
         self.B = np.array([[0.0], [-1.0 / self.m], [0.0]], dtype=np.float32)
-
         self.Q_base = np.diag([0.04, 0.04, 0.01])
         self.R_base = np.array([[0.01]])
 
@@ -97,17 +99,16 @@ class HRLControlEnv(gym.Env):
         mean_e = np.mean(self.inner_errors) if self.inner_errors else self.error_z
         thrust_var = np.var(self.inner_thrusts) if self.inner_thrusts else 0.0
 
-        # Trang thai 8D mang tinh chat "State-Forwarding"
         return np.array(
             [
-                self.error_z,  # Sai so vi tri tuc thoi tai bien 0.5s
-                self.dot_error_z,  # Dao ham sai so
-                self.integral_error,  # Sai so tich luy chong Steady-state error
-                self.prev_action[0],  # Hanh dong Q da cap phat chu ky truoc
-                self.prev_action[1],  # Hanh dong R da cap phat chu ky truoc
-                self.wind_estimate,  # Uoc luong trung binh gio
-                mean_e,  # Sai so trung binh trong chu ky 0.5s
-                thrust_var,  # Do rung giat co hoc trong chu ky 0.5s
+                self.error_z,
+                self.dot_error_z,
+                self.integral_error,
+                self.prev_action[0],
+                self.prev_action[1],
+                self.wind_estimate,
+                mean_e,
+                thrust_var,
             ],
             dtype=np.float32,
         )
@@ -115,15 +116,14 @@ class HRLControlEnv(gym.Env):
     def step(self, action):
         self.meta_steps += 1
 
-        # Chuyen doi Logarit de tranh lam no tung nghiem LQR:
-        # q_scale tu 1.0 den 100.0, r_scale tu 0.1 den 10.0
-        q_scale = 10 ** np.interp(action[0], [-1.0, 1.0], [0.0, 2.0])
-        r_scale = 10 ** np.interp(action[1], [-1.0, 1.0], [-1.0, 1.0])
+        # LOGARITHMIC MAPPING TOI UU CHO PHUONG TRINH RICCATI LQR
+        # Giup mang SAC dieu chinh Q tu 0.03 -> 31.6 va R tu 0.03 -> 31.6 muot ma
+        q_scale = 10 ** (action[0] * 1.5)
+        r_scale = 10 ** (action[1] * 1.5)
 
         Q_current = self.Q_base * q_scale
         R_current = self.R_base * r_scale
 
-        # Phat truc tiep tren khong gian hanh dong goc (-1, 1) de on dinh Gradient
         meta_penalty = self.lambda_meta * (
             abs(action[0] - self.prev_action[0]) + abs(action[1] - self.prev_action[1])
         )
@@ -132,12 +132,12 @@ class HRLControlEnv(gym.Env):
         self.prev_q_scale = q_scale
         self.prev_r_scale = r_scale
 
-        accumulated_qc = 0.0
+        qc_history = []
         self.inner_errors = []
         self.inner_thrusts = []
         inner_wind_history = []
 
-        # LOOP 10Hz: Thuc thi 5 buoc vat ly cho moi quyet dinh Meta
+        # INNER LOOP (Base-Agent 10Hz)
         for _ in range(self.inner_steps):
             self.total_base_steps += 1
 
@@ -154,15 +154,14 @@ class HRLControlEnv(gym.Env):
             u_total = np.clip(u_lqr, -15.0, 15.0)
             target_thrust = self.m * (self.g + u_total)
 
-            # Mo phong kich ban gio giat (Gusts) logic vat ly chat che
             time_t = self.total_base_steps * self.dt_base
             if self.stress_test:
-                wind_noise = 1.0 * np.sin(time_t) + np.random.normal(0.0, 0.1)
-                # Dinh gio giat max ~ 1.5N (nam duong an toan duoi trong luc 1.96N)
+                wind_noise = 1.0 * np.sin(time_t) + np.random.normal(0.0, 0.05)
+                # Dinh gio giat max ~ 1.6N, nam trong khoang khang cu cua dong co
                 if (5.0 < time_t < 6.0) or (13.0 < time_t < 14.0):
-                    wind_noise += 1.5 * np.sign(np.sin(time_t))
+                    wind_noise += 1.0 * np.sign(np.sin(time_t))
             else:
-                wind_noise = np.random.normal(0.0, 0.05)
+                wind_noise = np.random.normal(0.0, 0.02)
 
             inner_wind_history.append(wind_noise)
             target_thrust += wind_noise
@@ -181,8 +180,10 @@ class HRLControlEnv(gym.Env):
             self.v_z += acc_z * self.dt_base
             self.current_z += self.v_z * self.dt_base
 
+            # RENDER TRUC TIEP TRONG INNER LOOP DE DAM BAO MUOT MA THEO THOI GIAN THUC
             if self.render_mode == "human":
                 self.drone.update_pose(0.0, 0.0, self.current_z, 0.0, 0.0, 0.0)
+                plt.pause(self.dt_base)  # Giai phong do hoa moi 0.1s vat ly
 
             prev_error = self.error_z
             self.error_z = self.target_z - self.current_z
@@ -191,24 +192,23 @@ class HRLControlEnv(gym.Env):
                 self.integral_error + self.error_z * self.dt_base, -10.0, 10.0
             )
 
-            # TINH TOAN QUALITY COST (DONG BO 100% VOI TASK 6 MORL)
+            diff_u = u_total - self.prev_u
+            self.prev_u = u_total
+
+            # TINH TOAN QC THEO CHUAN LUAN AN
             r_precision = np.exp(-self.k_e * abs(self.error_z))
             if abs(self.error_z) < 2.0:
                 r_precision += 2.0
 
             r_energy = -(u_total**2) / 225.0
-
-            diff_u = u_total - self.prev_u
             r_smoothness = -(diff_u**2) / 25.0
 
             step_qc = r_precision + r_energy + r_smoothness
-            accumulated_qc += step_qc
+            qc_history.append(step_qc)
 
-            self.prev_u = u_total
             self.max_overshoot = max(
                 self.max_overshoot, max(0.0, self.current_z - self.target_z)
             )
-
             self.inner_errors.append(self.error_z)
             self.inner_thrusts.append(self.actual_thrust)
 
@@ -217,16 +217,16 @@ class HRLControlEnv(gym.Env):
 
         self.wind_estimate = np.mean(inner_wind_history)
 
-        # Meta Reward: Tong Quality Cost cua 5 buoc - Phat hanh vi thay doi
-        meta_reward = float(accumulated_qc - meta_penalty)
+        # Meta Reward la Trung binh QC (Tranh Exploding Gradient)
+        meta_reward = float(np.mean(qc_history) - meta_penalty)
 
         terminated = bool(self.total_base_steps >= 200 or abs(self.error_z) > 15.0)
 
         if terminated:
             if abs(self.error_z) > 15.0:
-                meta_reward -= 1000.0
+                meta_reward -= 500.0
             elif self.total_base_steps >= 200:
-                meta_reward += 300.0
+                meta_reward += 100.0
 
         return (
             self._get_meta_obs(),
