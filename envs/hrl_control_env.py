@@ -17,7 +17,6 @@ if python_robotics_path not in sys.path:
     sys.path.append(python_robotics_path)
 
 from Quadrotor import Quadrotor
-import matplotlib.pyplot as plt  # Import de handle rendering muot ma
 
 
 class HRLControlEnv(gym.Env):
@@ -33,8 +32,6 @@ class HRLControlEnv(gym.Env):
         self.stress_test = stress_test
 
         self.action_space = spaces.Box(low=-1.0, high=1.0, shape=(2,), dtype=np.float32)
-
-        # 8D State-Forwarding Observation
         self.observation_space = spaces.Box(
             low=-np.inf, high=np.inf, shape=(8,), dtype=np.float32
         )
@@ -48,12 +45,9 @@ class HRLControlEnv(gym.Env):
         self.max_thrust = 15.0
         self.min_thrust = 0.0
 
-        # He so QC
         self.k_e = 0.5
         self.w_2 = 0.05
         self.w_du = 0.15
-
-        # Giam thieu phat thao tac Meta de khuyen khich tim kiem diem ngot Q, R
         self.lambda_meta = 0.05
 
         self.A = np.array(
@@ -116,8 +110,7 @@ class HRLControlEnv(gym.Env):
     def step(self, action):
         self.meta_steps += 1
 
-        # LOGARITHMIC MAPPING TOI UU CHO PHUONG TRINH RICCATI LQR
-        # Giup mang SAC dieu chinh Q tu 0.03 -> 31.6 va R tu 0.03 -> 31.6 muot ma
+        # Giai ma ma tran tu khong gian hanh dong logarit
         q_scale = 10 ** (action[0] * 1.5)
         r_scale = 10 ** (action[1] * 1.5)
 
@@ -136,8 +129,8 @@ class HRLControlEnv(gym.Env):
         self.inner_errors = []
         self.inner_thrusts = []
         inner_wind_history = []
+        inner_z_history = []
 
-        # INNER LOOP (Base-Agent 10Hz)
         for _ in range(self.inner_steps):
             self.total_base_steps += 1
 
@@ -157,9 +150,8 @@ class HRLControlEnv(gym.Env):
             time_t = self.total_base_steps * self.dt_base
             if self.stress_test:
                 wind_noise = 1.0 * np.sin(time_t) + np.random.normal(0.0, 0.05)
-                # Dinh gio giat max ~ 1.6N, nam trong khoang khang cu cua dong co
                 if (5.0 < time_t < 6.0) or (13.0 < time_t < 14.0):
-                    wind_noise += 1.0 * np.sign(np.sin(time_t))
+                    wind_noise += 1.5 * np.sign(np.sin(time_t))
             else:
                 wind_noise = np.random.normal(0.0, 0.02)
 
@@ -179,11 +171,7 @@ class HRLControlEnv(gym.Env):
 
             self.v_z += acc_z * self.dt_base
             self.current_z += self.v_z * self.dt_base
-
-            # RENDER TRUC TIEP TRONG INNER LOOP DE DAM BAO MUOT MA THEO THOI GIAN THUC
-            if self.render_mode == "human":
-                self.drone.update_pose(0.0, 0.0, self.current_z, 0.0, 0.0, 0.0)
-                plt.pause(self.dt_base)  # Giai phong do hoa moi 0.1s vat ly
+            inner_z_history.append(self.current_z)
 
             prev_error = self.error_z
             self.error_z = self.target_z - self.current_z
@@ -195,7 +183,6 @@ class HRLControlEnv(gym.Env):
             diff_u = u_total - self.prev_u
             self.prev_u = u_total
 
-            # TINH TOAN QC THEO CHUAN LUAN AN
             r_precision = np.exp(-self.k_e * abs(self.error_z))
             if abs(self.error_z) < 2.0:
                 r_precision += 2.0
@@ -216,8 +203,6 @@ class HRLControlEnv(gym.Env):
                 break
 
         self.wind_estimate = np.mean(inner_wind_history)
-
-        # Meta Reward la Trung binh QC (Tranh Exploding Gradient)
         meta_reward = float(np.mean(qc_history) - meta_penalty)
 
         terminated = bool(self.total_base_steps >= 200 or abs(self.error_z) > 15.0)
@@ -239,5 +224,6 @@ class HRLControlEnv(gym.Env):
                 "inner_wind": inner_wind_history,
                 "inner_thrust": self.inner_thrusts,
                 "inner_error": self.inner_errors,
+                "inner_z": inner_z_history,
             },
         )
