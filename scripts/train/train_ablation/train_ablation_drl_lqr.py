@@ -91,7 +91,7 @@ def train_ablation_lqr():
     )
 
     model.learn(
-        total_timesteps=150000,
+        total_timesteps=450000,
         callback=eval_callback_p2,
         tb_log_name="sac_lqr_ablation_p2",
     )

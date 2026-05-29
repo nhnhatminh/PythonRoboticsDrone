@@ -5,7 +5,6 @@ import numpy as np
 import pandas as pd
 from stable_baselines3 import SAC
 
-# Định tuyến hệ thống về thư mục gốc
 project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 if project_root not in sys.path:
     sys.path.append(project_root)
@@ -13,13 +12,11 @@ if project_root not in sys.path:
 from config import DIR_CONFIG
 from envs.drl_flc_env import DroneFLCEnv
 
-# Cấu hình thư mục lưu trữ dữ liệu thực nghiệm theo quy hoạch
 DATA_SAVE_DIR = os.path.join(DIR_CONFIG["results_trajectory"], "drl_flc")
 os.makedirs(DATA_SAVE_DIR, exist_ok=True)
 
 
 def physical_to_action(ke_phys, kde_phys, ku_phys):
-    """Ánh xạ ngược tham số mờ do chuyên gia thiết lập về không gian hành động [-1, 1]"""
     a_0 = 2.0 * (ke_phys - 0.01) / (1.0 - 0.01) - 1.0
     a_1 = 2.0 * (kde_phys - 0.01) / (1.0 - 0.01) - 1.0
     a_2 = 2.0 * (ku_phys - 0.1) / (10.0 - 0.1) - 1.0
@@ -27,163 +24,142 @@ def physical_to_action(ke_phys, kde_phys, ku_phys):
 
 
 def run_trajectory_episode(env, model=None, is_baseline=False):
-    """Thực thi một Episode để trích xuất chuỗi thời gian viễn trắc quỹ đạo"""
     obs, _ = env.reset()
-    done = False
-    data = []
-
-    # Cấu hình bộ tham số FLC tĩnh (Baseline đối chứng)
-    static_ke, static_kde, static_ku = 0.1, 0.2, 5.0
-    baseline_action = physical_to_action(static_ke, static_kde, static_ku)
+    done, data = False, []
+    baseline_action = physical_to_action(0.1, 0.2, 5.0)
 
     while not done:
-        if is_baseline:
-            action = baseline_action
-        else:
-            action, _ = model.predict(obs, deterministic=True)
-
-        obs, step_qc, terminated, truncated, _ = env.step(action)
-        done = terminated or truncated
-
+        action = (
+            baseline_action
+            if is_baseline
+            else model.predict(obs, deterministic=True)[0]
+        )
+        obs, step_qc, term, trunc, _ = env.step(action)
         unwrapped = env.unwrapped
-        ke, kde, ku = unwrapped.ke, unwrapped.kde, unwrapped.ku
+        done = term or trunc
 
         data.append(
             {
                 "Time(s)": unwrapped.steps * unwrapped.dt,
                 "Target_Z(m)": unwrapped.target_z,
                 "Z(m)": unwrapped.current_z,
-                "Ke": ke,
-                "Kde": kde,
-                "Ku": ku,
+                "Ke": unwrapped.ke,
+                "Kde": unwrapped.kde,
+                "Ku": unwrapped.ku,
+                "Thrust(N)": unwrapped.actual_thrust,
                 "Error(m)": unwrapped.error_z,
                 "QC": step_qc,
             }
         )
-
     return pd.DataFrame(data)
 
 
-def execute_trajectory_assessment(model_path):
-    """Tầng 1 & 2: Trích xuất và đóng băng dữ liệu hành trình phi tuyến"""
+def execute_trajectory_assessment(model_path, ablated_path):
     print("[*] Running Trajectory Tracking Assessment...")
     model = SAC.load(model_path)
+    ablated_model = SAC.load(ablated_path)
 
     for stress in [False, True]:
-        scenario_label = "true" if stress else "false"
-        env = DroneFLCEnv(render_mode=None, stress_test=stress)
+        scenario = "true" if stress else "false"
+        env = DroneFLCEnv(stress_test=stress)
 
         df_base = run_trajectory_episode(env, is_baseline=True)
-        df_drl = run_trajectory_episode(env, model=model, is_baseline=False)
+        df_drl = run_trajectory_episode(env, model=model)
+        df_abl = run_trajectory_episode(env, model=ablated_model)
 
-        max_len = max(len(df_base), len(df_drl))
-        master_time = np.arange(max_len) * env.unwrapped.dt
-
-        df_merged = pd.DataFrame(
-            {
-                "Time(s)": master_time,
-                "Target_Z(m)": env.unwrapped.target_z,
-                "Base_Z(m)": pd.Series(df_base["Z(m)"]),
-                "DRL_Z(m)": pd.Series(df_drl["Z(m)"]),
-                "Base_Error(m)": pd.Series(df_base["Error(m)"]),
-                "DRL_Error(m)": pd.Series(df_drl["Error(m)"]),
-                "DRL_Ke": pd.Series(df_drl["Ke"]),
-                "DRL_Kde": pd.Series(df_drl["Kde"]),
-                "DRL_Ku": pd.Series(df_drl["Ku"]),
-                "Base_QC": pd.Series(df_base["QC"]),
-                "DRL_QC": pd.Series(df_drl["QC"]),
-            }
+        # Xuất bản dữ liệu đồng bộ
+        df_base.to_csv(
+            os.path.join(DATA_SAVE_DIR, f"baseline_{scenario}.csv"), index=False
+        )
+        df_drl.to_csv(
+            os.path.join(DATA_SAVE_DIR, f"stress_{scenario}.csv"), index=False
+        )
+        df_abl.to_csv(
+            os.path.join(DATA_SAVE_DIR, f"ablation_{scenario}.csv"), index=False
         )
 
-        save_path = os.path.join(DATA_SAVE_DIR, f"stress_{scenario_label}.csv")
-        df_merged.to_csv(save_path, index=False)
-        print(f"    -> Exported: {save_path}")
 
-
-def execute_monte_carlo_robustness(model_path, num_seeds=100):
-    """Tầng 3: Phép thử bền vững Monte Carlo qua 100 hạt giống ngẫu nhiên"""
+def execute_monte_carlo_robustness(model_path, ablated_path, num_seeds=100):
     print(f"[*] Running Monte Carlo Robustness Test ({num_seeds} Seeds)...")
     model = SAC.load(model_path)
-    env = DroneFLCEnv(render_mode=None, stress_test=True)
-
-    static_ke, static_kde, static_ku = 0.1, 0.2, 5.0
-    baseline_action = physical_to_action(static_ke, static_kde, static_ku)
+    ablated_model = SAC.load(ablated_path)
+    env = DroneFLCEnv(stress_test=True)
+    baseline_action = physical_to_action(0.1, 0.2, 5.0)
     results = []
 
     for idx in range(num_seeds):
-        # Thiết lập seed đồng bộ cho cả 2 cấu trúc điều khiển
         seed = int(2026 + idx)
 
-        # Đo lường sai số hệ FLC tĩnh
+        # 1. Baseline FLC tĩnh
         obs, _ = env.reset(seed=seed)
-        done, base_errors = False, []
+        done, base_err, base_qc = False, [], 0.0
         while not done:
-            obs, _, term, trunc, _ = env.step(baseline_action)
-            base_errors.append(obs[0])
+            obs, r, term, trunc, _ = env.step(baseline_action)
+            base_err.append(env.unwrapped.error_z)
+            base_qc += r
             done = term or trunc
-        base_rmse = np.sqrt(np.mean(np.square(base_errors)))
 
-        # Đo lường sai số hệ DRL-FLC thích nghi
+        # 2. Full DRL-FLC toàn vẹn
         obs, _ = env.reset(seed=seed)
-        done, drl_errors = False, []
+        done, drl_err, drl_qc = False, [], 0.0
         while not done:
-            action, _ = model.predict(obs, deterministic=True)
-            obs, _, term, trunc, _ = env.step(action)
-            drl_errors.append(obs[0])
+            obs, r, term, trunc, _ = env.step(model.predict(obs, deterministic=True)[0])
+            drl_err.append(env.unwrapped.error_z)
+            drl_qc += r
             done = term or trunc
-        drl_rmse = np.sqrt(np.mean(np.square(drl_errors)))
+
+        # 3. Ablated Agent
+        obs, _ = env.reset(seed=seed)
+        done, abl_err, abl_qc = False, [], 0.0
+        while not done:
+            obs, r, term, trunc, _ = env.step(
+                ablated_model.predict(obs, deterministic=True)[0]
+            )
+            abl_err.append(env.unwrapped.error_z)
+            abl_qc += r
+            done = term or trunc
 
         results.append(
-            {"Seed": seed, "Base_RMSE": base_rmse, "DRL_Warm_RMSE": drl_rmse}
+            {
+                "Seed": seed,
+                "Base_RMSE": np.sqrt(np.mean(np.square(base_err))),
+                "Base_QC": base_qc,
+                "DRL_Warm_RMSE": np.sqrt(np.mean(np.square(drl_err))),
+                "DRL_Warm_QC": drl_qc,
+                "Ablated_RMSE": np.sqrt(np.mean(np.square(abl_err))),
+                "Ablated_QC": abl_qc,
+            }
         )
-
-    df_mc = pd.DataFrame(results)
-    save_path = os.path.join(DATA_SAVE_DIR, "monte_carlo_results.csv")
-    df_mc.to_csv(save_path, index=False)
-    print(f"    -> Exported Statistical Data: {save_path}")
+    pd.DataFrame(results).to_csv(
+        os.path.join(DATA_SAVE_DIR, "monte_carlo_results.csv"), index=False
+    )
 
 
 def execute_latency_profiling(model_path, samples=1000):
-    """Tầng 4: Phân tích tần suất xung nhịp thời gian thực của thuật toán SAC"""
-    print(f"[*] Profiling Inference Latency Over {samples} Samples...")
-    env = DroneFLCEnv(render_mode=None, stress_test=False)
+    env = DroneFLCEnv(stress_test=False)
     model = SAC.load(model_path)
-
     obs, _ = env.reset()
     timings = []
-
-    # Khởi động nguội phần cứng (Warm-up phase)
-    for _ in range(10):
-        _ = model.predict(obs, deterministic=True)
-
     for _ in range(samples):
-        start_time = time.perf_counter()
-        _, _ = model.predict(obs, deterministic=True)
-        end_time = time.perf_counter()
-
-        # Quy đổi ra đơn vị mili-giây (ms)
-        timings.append((end_time - start_time) * 1000.0)
-
-    df_latency = pd.DataFrame({"Inference_Time_ms": timings})
-    save_path = os.path.join(DATA_SAVE_DIR, "inference_timings.csv")
-    df_latency.to_csv(save_path, index=False)
-    print(f"    -> Exported Hardware Telemetry: {save_path}")
+        start = time.perf_counter_ns()
+        _ = model.predict(obs, deterministic=True)
+        timings.append((time.perf_counter_ns() - start) / 1e6)
+    pd.DataFrame({"Inference_Time_ms": timings}).to_csv(
+        os.path.join(DATA_SAVE_DIR, "inference_timings.csv"), index=False
+    )
 
 
 def main():
-    print("=" * 65)
-    print(" UNIFIED MULTI-TIER EVALUATION PIPELINE FOR DRL-FLC ")
-    print("=" * 65)
-
     model_path = os.path.join(DIR_CONFIG["models"], "drl_flc", "sac_optimized.zip")
-    if not os.path.exists(model_path):
-        print(f"[ERROR] Optimized SAC model weights missing at: {model_path}")
+    ablated_path = os.path.join(
+        DIR_CONFIG["models"], "drl_flc_ablation", "sac_ablated.zip"
+    )
+    if not os.path.exists(model_path) or not os.path.exists(ablated_path):
         return
-
-    execute_trajectory_assessment(model_path)
-    execute_monte_carlo_robustness(model_path, num_seeds=100)
-    execute_latency_profiling(model_path, samples=1000)
-    print("[OK] All assessment stages completed successfully.")
+    execute_trajectory_assessment(model_path, ablated_path)
+    execute_monte_carlo_robustness(model_path, ablated_path, 100)
+    execute_latency_profiling(model_path, 1000)
+    print("[OK] Task 2 multi-tier assessment completed.")
 
 
 if __name__ == "__main__":

@@ -78,7 +78,7 @@ def main():
     )
 
     model.learn(
-        total_timesteps=150000, callback=eval_callback_p2, tb_log_name="sac_flc_phase2"
+        total_timesteps=500000, callback=eval_callback_p2, tb_log_name="sac_flc_phase2"
     )
 
     best_model_default = os.path.join(save_path, "best_model.zip")

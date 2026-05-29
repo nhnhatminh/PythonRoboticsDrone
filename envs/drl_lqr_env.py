@@ -51,7 +51,7 @@ class DroneLQREnv(gym.Env):
         self.R_base = np.array([[0.0044]])
 
         # Trong so ham thuong
-        self.k_e, self.w_2, self.w_du, self.w_3, self.w_4 = 0.5, 0.05, 0.15, 5.0, 0.01
+        self.k_e, self.w_2, self.w_du, self.w_3, self.w_4 = 0.5, 0.002, 0.01, 5.0, 0.01
 
     def reset(self, seed=None, options=None):
         super().reset(seed=seed)
@@ -105,7 +105,7 @@ class DroneLQREnv(gym.Env):
             self.current_q3 = target_q3
             self.current_r = target_r
         else:
-            alpha = 0.7
+            alpha = 0.12
             self.current_q1 += (target_q1 - self.current_q1) * alpha
             self.current_q2 += (target_q2 - self.current_q2) * alpha
             self.current_q3 += (target_q3 - self.current_q3) * alpha
@@ -182,12 +182,17 @@ class DroneLQREnv(gym.Env):
             - (self.w_du * (diff_u**2))
         )
 
-        if abs(self.error_z) < 2.0:
-            step_reward += 2.0
+        if abs(self.error_z) > 2.0:
+            r_precision = 1.0 - (abs(self.error_z) / 15.0)
+        else:
+            r_precision = np.exp(-self.k_e * abs(self.error_z)) + 2.0
+
+        step_reward = r_precision - (self.w_2 * (u_t**2)) - (self.w_du * (diff_u**2))
 
         self.max_overshoot = max(
             self.max_overshoot, max(0.0, self.current_z - self.target_z)
         )
+
         terminated = bool(self.steps >= 200 or abs(self.error_z) > 15.0)
 
         if terminated:
@@ -195,6 +200,9 @@ class DroneLQREnv(gym.Env):
                 step_reward -= 1000.0
             elif self.steps >= 200:
                 step_reward += 300.0
+
             step_reward -= self.w_3 * self.max_overshoot + self.w_4 * self.steps
+
+        return self._get_obs(), float(step_reward), terminated, False, {}
 
         return self._get_obs(), float(step_reward), terminated, False, {}
