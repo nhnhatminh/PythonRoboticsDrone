@@ -5,7 +5,7 @@ import numpy as np
 import pandas as pd
 from stable_baselines3 import PPO
 
-# Kết nối đường dẫn gốc dự án
+# Định cấu hình đường dẫn hệ thống về thư mục gốc của dự án
 project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 if project_root not in sys.path:
     sys.path.append(project_root)
@@ -13,24 +13,19 @@ if project_root not in sys.path:
 from config import DIR_CONFIG
 from envs.drl_pid_env import DronePIDEnv
 
-# Thư mục lưu trữ dữ liệu viễn trắc độc lập
 SAVE_DIR = os.path.join(DIR_CONFIG["results_trajectory"], "drl_pid")
 os.makedirs(SAVE_DIR, exist_ok=True)
 
 
 def get_baseline_action():
-    # Ánh xạ tĩnh bộ tham số PID của chuyên gia về dải [-1, 1]
+    # Ánh xạ bộ ba tham số hằng số tĩnh của chuyên gia về dải hành động [-1, 1]
     return np.array(
         [(5.65 / 5.0) - 1.0, (0.074 / 0.05) - 1.0, (2.95 / 2.5) - 1.0], dtype=np.float32
     )
 
 
-def evaluate_trajectory(env, model, filename, is_ablation=False):
-    # Trích xuất chuỗi thời gian viễn trắc cho kịch bản đơn chu kỳ
-    if is_ablation:
-        env.unwrapped.w_2 = 0.0
-        env.unwrapped.w_du = 0.0
-
+def evaluate_trajectory(env, model, filename):
+    # Khối trích xuất dữ liệu chuỗi thời gian viễn trắc cho kịch bản đơn chu kỳ
     obs, _ = env.reset()
     done = False
     data = []
@@ -65,20 +60,16 @@ def evaluate_trajectory(env, model, filename, is_ablation=False):
         )
         done = terminated or truncated
 
-    if is_ablation:
-        env.unwrapped.w_2 = 0.002
-        env.unwrapped.w_du = 0.01
-
     df = pd.DataFrame(data)
     df.to_csv(os.path.join(SAVE_DIR, filename), index=False)
     return cumulative_qc
 
 
 def evaluate_monte_carlo(env, model, ablated_model, n_episodes=100):
-    # Quét 100 seeds ngẫu nhiên kiểm định độ bền vững RMSE và điểm số QC
+    # Khối kiểm định thống kê Monte Carlo 100 seeds sòng phẳng luật phạt vật lý
     mc_data = []
     for seed in range(n_episodes):
-        # 1. Baseline PID tĩnh
+        # 1. Đánh giá hệ điều khiển Baseline PID tĩnh
         obs, _ = env.reset(seed=seed)
         done = False
         base_errors = []
@@ -90,7 +81,7 @@ def evaluate_monte_carlo(env, model, ablated_model, n_episodes=100):
             done = term or trunc
         base_rmse = np.sqrt(np.mean(np.square(base_errors)))
 
-        # 2. Full DRL-PID toàn vẹn
+        # 2. Đánh giá hệ điều khiển Full DRL-PID đề xuất
         obs, _ = env.reset(seed=seed)
         done = False
         drl_errors = []
@@ -103,9 +94,7 @@ def evaluate_monte_carlo(env, model, ablated_model, n_episodes=100):
             done = term or trunc
         drl_rmse = np.sqrt(np.mean(np.square(drl_errors)))
 
-        # 3. Ablated DRL-PID cắt bỏ Regularization
-        env.unwrapped.w_2 = 0.0
-        env.unwrapped.w_du = 0.0
+        # 3. Đánh giá Ablated Agent trên cùng môi trường Full QC có đầy đủ hình phạt
         obs, _ = env.reset(seed=seed)
         done = False
         ablated_errors = []
@@ -117,10 +106,6 @@ def evaluate_monte_carlo(env, model, ablated_model, n_episodes=100):
             ablated_qc_sum += reward
             done = term or trunc
         ablated_rmse = np.sqrt(np.mean(np.square(ablated_errors)))
-
-        # Khôi phục trạng thái phạt mặc định
-        env.unwrapped.w_2 = 0.002
-        env.unwrapped.w_du = 0.01
 
         mc_data.append(
             {
@@ -139,7 +124,7 @@ def evaluate_monte_carlo(env, model, ablated_model, n_episodes=100):
 
 
 def evaluate_inference_time(env, model, n_samples=1000):
-    # Đo đạc phân phối độ trễ suy luận mạng nơ-ron
+    # Khối đo đạc biên độ phân phối xung nhịp thời gian thực của mạng nơ-ron
     obs, _ = env.reset()
     timings = []
     for _ in range(n_samples):
@@ -154,7 +139,7 @@ def evaluate_inference_time(env, model, n_samples=1000):
 
 def main():
     print("=" * 65)
-    print(" INITIALIZING MULTI-TIER EVALUATION SUITE ")
+    print(" INITIALIZING MULTI-TIER EVALUATION SUITE FOR TASK 1 ")
     print("=" * 65)
 
     env_calm = DronePIDEnv(stress_test=False)
@@ -166,7 +151,7 @@ def main():
     )
 
     if not os.path.exists(model_path) or not os.path.exists(ablated_path):
-        print("[ERROR] Missing models. Please train full and ablated agents first.")
+        print("[ERROR] Missing target zip weight archives. Pipeline terminated.")
         return
 
     model = PPO.load(model_path, env=env_calm)
@@ -175,23 +160,19 @@ def main():
     print("[1/4] Generating nominal flight trajectories...")
     qc_nom_base = evaluate_trajectory(env_calm, None, "nominal_base.csv")
     qc_nom_drl = evaluate_trajectory(env_calm, model, "nominal_drl.csv")
-    qc_nom_abl = evaluate_trajectory(
-        env_calm, ablated_model, "nominal_ablation.csv", is_ablation=True
-    )
+    qc_nom_abl = evaluate_trajectory(env_calm, ablated_model, "nominal_ablation.csv")
 
     print("[2/4] Generating stress flight trajectories...")
     qc_str_base = evaluate_trajectory(env_storm, None, "stress_base.csv")
     qc_str_drl = evaluate_trajectory(env_storm, model, "stress_drl.csv")
-    qc_str_abl = evaluate_trajectory(
-        env_storm, ablated_model, "stress_ablation.csv", is_ablation=True
-    )
+    qc_str_abl = evaluate_trajectory(env_storm, ablated_model, "stress_ablation.csv")
 
     print("\n>>> SINGLE EPISODE CUMULATIVE QC SUMMARY:")
     print(
-        f"    Nominal Scenario -> Baseline PID: {qc_nom_base:.2f} | Full DRL: {qc_nom_drl:.2f} | Ablated: {qc_nom_abl:.2f}"
+        f"    Nominal -> Base PID: {qc_nom_base:.2f} | Full DRL: {qc_nom_drl:.2f} | Ablated: {qc_nom_abl:.2f}"
     )
     print(
-        f"    Storm Scenario   -> Baseline PID: {qc_str_base:.2f} | Full DRL: {qc_str_drl:.2f} | Ablated: {qc_str_abl:.2f}\n"
+        f"    Storm   -> Base PID: {qc_str_base:.2f} | Full DRL: {qc_str_drl:.2f} | Ablated: {qc_str_abl:.2f}\n"
     )
 
     print("[3/4] Running Monte Carlo simulations (100 episodes)...")
@@ -200,7 +181,7 @@ def main():
     print("[4/4] Profiling inference latency (1000 samples)...")
     evaluate_inference_time(env_calm, model, 1000)
 
-    print(f"[OK] Evaluation complete. Datasets isolated in: {SAVE_DIR}")
+    print(f"[OK] Evaluation complete. Isolated datasets stored in: {SAVE_DIR}")
 
 
 if __name__ == "__main__":
