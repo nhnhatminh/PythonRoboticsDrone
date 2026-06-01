@@ -24,7 +24,7 @@ DATA_DIR = os.path.join(DIR_CONFIG["results_trajectory"], "drl_flc")
 
 def plot_scenarios():
     for stress in [False, True]:
-        lbl = "stress" if stress else "nominal"
+        lbl = "true" if stress else "false"
         s_title = "Extreme Storm" if stress else "Calm Weather"
 
         df_base = pd.read_csv(os.path.join(DATA_DIR, f"baseline_{lbl}.csv"))
@@ -77,7 +77,7 @@ def plot_scenarios():
         axs[0].plot(
             df_abl["Time(s)"],
             df_abl["Z(m)"],
-            "e-",
+            linestyle="-",
             label="Ablated FLC (w2=0, w_du=0)",
             color="#E67E22",
         )
