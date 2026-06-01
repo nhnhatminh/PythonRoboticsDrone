@@ -4,6 +4,7 @@ import gymnasium as gym
 import numpy as np
 from gymnasium import spaces
 
+# Định cấu hình định tuyến hệ thống để kết nối thư viện ngoài Quadrotor
 project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 python_robotics_path = os.path.join(
     project_root,
@@ -19,6 +20,8 @@ from Quadrotor import Quadrotor
 
 
 class FuzzyEngine:
+    """Khối suy diễn mờ toán học Mamdani cấu hình tĩnh 25 luật mờ cơ sở"""
+
     def __init__(self):
         self.mfs = {
             "NB": [-1.0, -1.0, -0.7, -0.4],
@@ -78,6 +81,8 @@ class FuzzyEngine:
 
 
 class DroneFLCEnv(gym.Env):
+    """Môi trường thích nghi đồng chỉnh hệ số tỷ lệ bộ điều khiển mờ qua SAC"""
+
     def __init__(self, render_mode=None, stress_test=False):
         super(DroneFLCEnv, self).__init__()
         self.render_mode = render_mode
@@ -94,10 +99,9 @@ class DroneFLCEnv(gym.Env):
         self.c_d, self.tau = 0.05, 0.05
         self.max_thrust, self.min_thrust = 15.0, 0.0
 
-        # Trọng số QC đã tối ưu hóa dốc gradient
         self.k_e = 0.5
-        self.w_2 = 0.002  # Giảm thiểu phạt năng lượng thô
-        self.w_du = 0.01  # Giảm thiểu phạt biến thiên hành động gãy khúc
+        self.w_2 = 0.002
+        self.w_du = 0.01
         self.w_3, self.w_4 = 5.0, 0.01
 
     def reset(self, seed=None, options=None):
@@ -132,6 +136,8 @@ class DroneFLCEnv(gym.Env):
 
     def step(self, action):
         self.steps += 1
+
+        # Khối giải mã hành động liên tục SAC về miền tham số mờ vật lý
         self.ke = np.interp(action[0], [-1, 1], [0.01, 1.0])
         self.kde = np.interp(action[1], [-1, 1], [0.01, 1.0])
         self.ku = np.interp(action[2], [-1, 1], [0.1, 10.0])
@@ -144,6 +150,8 @@ class DroneFLCEnv(gym.Env):
             -15.0,
             15.0,
         )
+
+        # Khối mô phỏng động lực học phi tuyến kết hợp nhiễu Dryden bão/lặng
         target_thrust = self.m * (self.g + u_t) + (
             2.0 * np.sin(self.steps * self.dt) + np.random.normal(0, 0.5)
             if self.stress_test
@@ -178,18 +186,31 @@ class DroneFLCEnv(gym.Env):
         diff_u = u_t - self.prev_u
         self.prev_u = u_t
 
+        # Khối tính toán hàm thưởng cải tiến của Minh (Đã vá lỗi nhảy vọt liên tục C^0)
         if abs(self.error_z) > 2.0:
             r_precision = 1.0 - (abs(self.error_z) / 15.0)
         else:
-            r_precision = np.exp(-self.k_e * abs(self.error_z)) + 2.0
+            r_precision = np.exp(-self.k_e * abs(self.error_z)) + (
+                13.0 / 15.0 - np.exp(-2.0 * self.k_e)
+            )
 
         step_reward = r_precision - (self.w_2 * (u_t**2)) - (self.w_du * (diff_u**2))
+
         self.max_overshoot = max(
             self.max_overshoot, max(0.0, self.current_z - self.target_z)
         )
+
+        # Khối kiểm định trạng thái dừng và áp bộ trừng phạt / phần thưởng biên cuối toàn vẹn
         terminated = bool(self.steps >= 200 or abs(self.error_z) > 15.0)
 
         if terminated:
+            if abs(self.error_z) > 15.0:
+                step_reward -= 1000.0
+            elif self.steps >= 200:
+                step_reward += 300.0
             step_reward -= self.w_3 * self.max_overshoot + self.w_4 * self.steps
 
         return self._get_obs(), float(step_reward), terminated, False, {}
+
+    def render(self):
+        pass
