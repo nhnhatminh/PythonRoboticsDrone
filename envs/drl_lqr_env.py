@@ -185,7 +185,9 @@ class DroneLQREnv(gym.Env):
         if abs(self.error_z) > 2.0:
             r_precision = 1.0 - (abs(self.error_z) / 15.0)
         else:
-            r_precision = np.exp(-self.k_e * abs(self.error_z)) + 2.0
+            r_precision = np.exp(-self.k_e * abs(self.error_z)) + (
+                13.0 / 15.0 - np.exp(-2.0 * self.k_e)
+            )
 
         step_reward = r_precision - (self.w_2 * (u_t**2)) - (self.w_du * (diff_u**2))
 

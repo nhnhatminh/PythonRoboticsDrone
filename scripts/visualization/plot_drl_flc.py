@@ -154,7 +154,7 @@ def plot_stats():
 def main():
     plot_scenarios()
     plot_stats()
-    print("[OK] Task 2 figures exported successfully.")
+    print("[OK] DRL FLC figures exported successfully.")
 
 
 if __name__ == "__main__":

@@ -139,7 +139,7 @@ def evaluate_inference_time(env, model, n_samples=1000):
 
 def main():
     print("=" * 65)
-    print(" INITIALIZING MULTI-TIER EVALUATION SUITE FOR TASK 1 ")
+    print(" INITIALIZING MULTI-TIER EVALUATION SUITE FOR DRL PID")
     print("=" * 65)
 
     env_calm = DronePIDEnv(stress_test=False)

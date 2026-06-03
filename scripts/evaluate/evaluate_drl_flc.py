@@ -144,7 +144,7 @@ def execute_latency_profiling(model_path, samples=1000):
 
 def main():
     print("=" * 65)
-    print(" INITIALIZING MULTI-TIER EVALUATION SUITE FOR TASK 2 ")
+    print(" INITIALIZING MULTI-TIER EVALUATION SUITE FOR DRL FLC ")
     print("=" * 65)
 
     model_path = os.path.join(DIR_CONFIG["models"], "drl_flc", "sac_optimized.zip")
@@ -188,7 +188,9 @@ def main():
     print("[4/4] Profiling hardware inference latency...")
     execute_latency_profiling(model_path, 1000)
 
-    print(f"[OK] Task 2 evaluation complete. Clean data structured in: {DATA_SAVE_DIR}")
+    print(
+        f"[OK] DRL FLC evaluation complete. Clean data structured in: {DATA_SAVE_DIR}"
+    )
 
 
 if __name__ == "__main__":
