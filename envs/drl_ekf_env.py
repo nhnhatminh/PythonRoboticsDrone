@@ -4,6 +4,7 @@ import gymnasium as gym
 import numpy as np
 from gymnasium import spaces
 
+# Định cấu hình liên kết hệ thống để kết nối thư viện ngoài Quadrotor
 project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 python_robotics_path = os.path.join(
     project_root,
@@ -24,35 +25,35 @@ class DroneEKFEnv(gym.Env):
         self.render_mode = render_mode
         self.stress_test = stress_test
 
-        # Khong gian hanh dong 4D (Q1, Q2, R1, R2)
+        # Không gian hành động continuous 4 chiều chỉnh định ma trận hiệp phương sai nhiễu: [Q1, Q2, R1, R2]
         self.action_space = spaces.Box(low=-1.0, high=1.0, shape=(4,), dtype=np.float32)
 
-        # Khong gian quan sat 7D: [e_z_est, de_z_est, int_e, tr_P, z_meas, acc_meas, actual_thrust]
+        # Không gian quan sát 7 chiều của cấu trúc DRL EKF đề xuất
         self.observation_space = spaces.Box(
             low=-np.inf, high=np.inf, shape=(7,), dtype=np.float32
         )
 
-        # Tham so vat ly va khi dong hoc
+        # Định nghĩa hệ tham số động lực học vật lý phương đứng của Drone
         self.m, self.g, self.dt = 0.2, 9.81, 0.1
         self.c_d = 0.05
         self.tau = 0.05
         self.target_z = 10.0
         self.max_thrust = 15.0
-        self.min_thrust = 0.0  # Chan luc day am
+        self.min_thrust = 0.0
 
-        # Nhieu cam bien (Sensor Noise)
+        # Cấu hình biên độ phương sai nhiễu trắng của cảm biến cao độ và gia tốc
         self.sigma_z = 0.2
         self.sigma_acc = 0.5
 
-        # Trong so dieu khien LQR co so
+        # Vector độ lợi hồi tiếp tĩnh của bộ điều khiển tuyến tính cơ sở
         self.K_lqr = np.array([-2.404, -3.171, -0.754])
 
-        # Ma tran hiep phuong sai nhieu co so
+        # Ma trận hiệp phương sai nhiễu hệ thống và nhiễu đo lường gốc
         self.Q_base = np.diag([1e-4, 1e-2])
         self.R_base = np.diag([self.sigma_z**2, self.sigma_acc**2])
 
-        # Trong so Quality Cost (QC) - Dong bo voi toan he thong
-        self.k_e, self.w_2, self.w_du, self.w_3, self.w_4 = 0.5, 0.05, 0.15, 5.0, 0.01
+        # Siêu tham số Quality Cost đã đồng bộ hóa thang đo dải rộng toàn hệ thống
+        self.k_e, self.w_2, self.w_du, self.w_3, self.w_4 = 0.5, 0.002, 0.01, 5.0, 0.01
 
     def reset(self, seed=None, options=None):
         super().reset(seed=seed)
@@ -67,11 +68,11 @@ class DroneEKFEnv(gym.Env):
             show_animation=(self.render_mode == "human"),
         )
 
-        # Ground Truth
+        # Trạng thái vật lý thực tế của mô hình Quadrotor (Ground Truth)
         self.true_z = 5.0
         self.true_vz = 0.0
 
-        # EKF States
+        # Khởi tạo vector trạng thái và ma trận hiệp phương sai sai số ước lượng của bộ lọc EKF
         self.est_X = np.array([[5.0], [0.0]], dtype=np.float32)
         self.est_P = np.diag([0.1, 0.1])
 
@@ -102,20 +103,19 @@ class DroneEKFEnv(gym.Env):
     def step(self, action):
         self.steps += 1
 
-        # Giai ma tin hieu hanh dong DRL
+        # Khối giải mã hành động SAC và áp dụng bộ lọc thông thấp làm mượt hệ số ma trận Q, R chống giật cơ khí
         target_q1 = np.interp(action[0], [-1.0, 1.0], [0.01, 10.0])
         target_q2 = np.interp(action[1], [-1.0, 1.0], [0.01, 10.0])
         target_r1 = np.interp(action[2], [-1.0, 1.0], [0.1, 100.0])
         target_r2 = np.interp(action[3], [-1.0, 1.0], [0.1, 100.0])
 
-        # Loc thong thap chong rung ma tran
         if self.steps == 1:
             self.current_q1 = target_q1
             self.current_q2 = target_q2
             self.current_r1 = target_r1
             self.current_r2 = target_r2
         else:
-            alpha = 0.7
+            alpha = 0.12
             self.current_q1 += (target_q1 - self.current_q1) * alpha
             self.current_q2 += (target_q2 - self.current_q2) * alpha
             self.current_r1 += (target_r1 - self.current_r1) * alpha
@@ -131,7 +131,7 @@ class DroneEKFEnv(gym.Env):
             [self.r1_scale * self.R_base[0, 0], self.r2_scale * self.R_base[1, 1]]
         )
 
-        # LQR tinh toan u_t dua tren trang thai EKF uoc luong
+        # Khối tính toán tín hiệu điều khiển hồi tiếp dựa trên các trạng thái ước lượng từ bộ lọc EKF thích nghi
         error_z_est = self.target_z - self.est_X[0, 0]
         dot_error_z_est = 0.0 - self.est_X[1, 0]
         self.integral_error_est = np.clip(
@@ -153,7 +153,7 @@ class DroneEKFEnv(gym.Env):
 
         target_thrust += wind_noise
 
-        # Cap nhat dong luc hoc thuc te
+        # Khối cập nhật động lực học phi tuyến thực tế của Drone kết hợp trễ cơ cấu chấp hành bậc 1
         self.actual_thrust += (target_thrust - self.actual_thrust) * (
             self.dt / self.tau
         )
@@ -171,6 +171,7 @@ class DroneEKFEnv(gym.Env):
         if self.render_mode == "human":
             self.drone.update_pose(0.0, 0.0, self.true_z, 0.0, 0.0, 0.0)
 
+        # Khối vòng lặp thuật toán Extended Kalman Filter (EKF) cập nhật trạng thái ước lượng online
         z_meas = self.true_z + np.random.normal(0.0, self.sigma_z)
         acc_meas = acc_z + np.random.normal(0.0, self.sigma_acc)
         Y_k = np.array([[z_meas], [acc_meas]])
@@ -207,23 +208,25 @@ class DroneEKFEnv(gym.Env):
         self.est_X = X_pred + K_gain @ (Y_k - H_X_pred)
         self.est_P = (np.eye(2) - K_gain @ H_k) @ P_pred
 
-        # 6. Tinh thuong phat (QC Reward) dua tren loi the thuc te (Ground Truth)
+        # Khối tính toán hàm thưởng Quality Cost (QC) toàn vẹn, vá lỗi liên tục C^0 tại biên 2m dựa trên Ground Truth
         true_error_z = self.target_z - self.true_z
         diff_u = u_t - self.prev_u
         self.prev_u = u_t
 
-        step_reward = (
-            np.exp(-self.k_e * abs(true_error_z))
-            - (self.w_2 * (u_t**2))
-            - (self.w_du * (diff_u**2))
-        )
+        if abs(true_error_z) > 2.0:
+            r_precision = 1.0 - (abs(true_error_z) / 15.0)
+        else:
+            r_precision = np.exp(-self.k_e * abs(true_error_z)) + (
+                13.0 / 15.0 - np.exp(-2.0 * self.k_e)
+            )
 
-        if abs(true_error_z) < 2.0:
-            step_reward += 2.0
+        step_reward = r_precision - (self.w_2 * (u_t**2)) - (self.w_du * (diff_u**2))
 
         self.max_overshoot = max(
             self.max_overshoot, max(0.0, self.true_z - self.target_z)
         )
+
+        # Khối kiểm định trạng thái dừng chu kỳ và trừng phạt / phần thưởng biên cuối học thuật
         terminated = bool(self.steps >= 200 or abs(true_error_z) > 15.0)
 
         if terminated:
@@ -241,3 +244,6 @@ class DroneEKFEnv(gym.Env):
             False,
             {},
         )
+
+    def render(self):
+        pass
