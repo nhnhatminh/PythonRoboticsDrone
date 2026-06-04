@@ -5,6 +5,7 @@ import numpy as np
 import scipy.linalg as la
 from gymnasium import spaces
 
+# Khởi tạo định tuyến hệ thống để liên kết với thư mục Quadrotor ngoài
 project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 python_robotics_path = os.path.join(
     project_root,
@@ -20,7 +21,7 @@ from Quadrotor import Quadrotor
 
 
 class FuzzyEngine:
-    # Dong co Fuzzy Logic phuc vu chuyen gia FLC
+    # Động cơ Fuzzy Logic phục vụ cho chuyên gia Static FLC
     def __init__(self):
         self.mfs = {
             "NB": [-1.0, -1.0, -0.7, -0.4],
@@ -96,28 +97,25 @@ class MetaControlEnv(gym.Env):
         self.stress_test = stress_test
         self.fuzzy_engine = FuzzyEngine()
 
-        # Action: a_t = [raw_w_pid, raw_w_flc, raw_w_lqr] -> Se duoc xu ly qua Softmax
+        # Không gian hành động 3 chiều tương ứng cấu trúc điều phối DRL Meta-Control
         self.action_space = spaces.Box(low=-1.0, high=1.0, shape=(3,), dtype=np.float32)
 
-        # Observation 11D: [e, de, int_e, z, actual_thrust, u_pid, u_flc, u_lqr, w_p_prev, w_f_prev, w_l_prev]
+        # Không gian quan sát 11 chiều chứa toàn bộ dữ liệu trạng thái và cấu trúc trọng số
         self.observation_space = spaces.Box(
             low=-np.inf, high=np.inf, shape=(11,), dtype=np.float32
         )
 
-        # Hang so vat ly va khi dong hoc (Dong bo toan he thong)
+        # Định nghĩa hệ thông số động lực học và giới hạn lực đẩy vật lý Drone
         self.m, self.g, self.dt = 0.2, 9.81, 0.1
         self.target_z = 10.0
         self.c_d = 0.05
         self.tau = 0.05
         self.max_thrust = 15.0
-        self.min_thrust = 0.0  # Chan luc day am bao ve co cau chap hanh
+        self.min_thrust = 0.0
 
-        # LOP 2: THONG SO CAC CHUYEN GIA (STATIC EXPERTS)
-        # 1. Expert PID
+        # Khởi tạo thông số cấu hình tĩnh cơ sở cho các chuyên gia Static PID, Static FLC, Static LQR
         self.kp_static, self.ki_static, self.kd_static = 5.65, 0.074, 2.95
-        # 2. Expert FLC
         self.ke_static, self.kde_static, self.ku_static = 0.1, 0.2, 5.0
-        # 3. Expert LQR
         self.A = np.array(
             [[0.0, 1.0, 0.0], [0.0, 0.0, 0.0], [1.0, 0.0, 0.0]], dtype=np.float32
         )
@@ -125,9 +123,9 @@ class MetaControlEnv(gym.Env):
         self.Q_lqr = np.diag([0.0044, 0.04, 0.0025])
         self.R_lqr = np.array([[0.0044]])
 
-        # LOP 4: TRONG SO QUALITY COST & META PENALTY
-        self.k_e, self.w_2, self.w_du, self.w_3, self.w_4 = 0.5, 0.05, 0.15, 5.0, 0.01
-        self.lambda_w = 0.5  # Phat su thay doi dot ngot cua Meta-Weights
+        # Đồng bộ hóa hệ siêu tham số phạt tối ưu Quality Cost dải rộng toàn hệ thống
+        self.k_e, self.w_2, self.w_du, self.w_3, self.w_4 = 0.5, 0.002, 0.01, 5.0, 0.01
+        self.lambda_w = 0.5
 
     def reset(self, seed=None, options=None):
         super().reset(seed=seed)
@@ -146,7 +144,7 @@ class MetaControlEnv(gym.Env):
         self.prev_u, self.steps, self.max_overshoot = 0.0, 0, 0.0
         self.actual_thrust = self.m * self.g
 
-        # Khoi tao trong so (Chia deu 33.3% cho 3 chuyen gia)
+        # Khởi tạo ma trận trọng số phân phối đều ban đầu cho bộ ba chuyên gia
         self.prev_weights = np.array(
             [1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0], dtype=np.float32
         )
@@ -173,22 +171,19 @@ class MetaControlEnv(gym.Env):
     def step(self, action):
         self.steps += 1
 
-        # LOP 2: TINH TOAN DE XUAT TU 3 CHUYEN GIA (EXPERT PROPOSALS)
-        # 1. PID Expert
+        # Khối tính toán tín hiệu đề xuất song song từ bộ ba Static PID, Static FLC, Static LQR
         u_pid = (
             (self.kp_static * self.error_z)
             + (self.ki_static * self.integral_error)
             + (self.kd_static * self.dot_error_z)
         )
 
-        # 2. FLC Expert
         e_norm = np.clip(self.error_z * self.ke_static, -1.0, 1.0)
         de_norm = np.clip(self.dot_error_z * self.kde_static, -1.0, 1.0)
         u_flc = self.prev_u + (
             self.fuzzy_engine.inference(e_norm, de_norm) * self.ku_static
         )
 
-        # 3. LQR Expert (CARE)
         X_lqr = np.array([[self.error_z], [self.dot_error_z], [self.integral_error]])
         try:
             P_mat = la.solve_continuous_are(self.A, self.B, self.Q_lqr, self.R_lqr)
@@ -200,17 +195,30 @@ class MetaControlEnv(gym.Env):
 
         self.u_proposals = np.array([u_pid, u_flc, u_lqr], dtype=np.float32)
 
-        # LOP 3: META-AGENT HOA TRON MEM (SOFT-BLENDING VIA SOFTMAX)
+        # Khối chuẩn hóa Softmax và áp dụng bộ lọc thông thấp làm mượt dải trọng số điều phối online
         exp_a = np.exp(action)
-        weights = exp_a / np.sum(exp_a)
+        target_weights = exp_a / np.sum(exp_a)
 
-        # Luu tru de trich xuat vien trac
-        self.w_pid, self.w_flc, self.w_lqr = weights[0], weights[1], weights[2]
+        if self.steps == 1:
+            self.w_pid, self.w_flc, self.w_lqr = (
+                target_weights[0],
+                target_weights[1],
+                target_weights[2],
+            )
+        else:
+            alpha_w = 0.15
+            self.w_pid += (target_weights[0] - self.w_pid) * alpha_w
+            self.w_flc += (target_weights[1] - self.w_flc) * alpha_w
+            self.w_lqr += (target_weights[2] - self.w_lqr) * alpha_w
+
+        current_weights = np.array(
+            [self.w_pid, self.w_flc, self.w_lqr], dtype=np.float32
+        )
 
         u_total = self.w_pid * u_pid + self.w_flc * u_flc + self.w_lqr * u_lqr
         u_total = np.clip(u_total, -15.0, 15.0)
 
-        # CAP NHAT DONG LUC HOC VAT LY (PHI TUYEN)
+        # Khối cập nhật động lực học phi tuyến mô phỏng thực tế kết hợp nhiễu bão Dryden phi tuyến
         target_thrust = self.m * (self.g + u_total)
 
         if self.stress_test:
@@ -245,26 +253,34 @@ class MetaControlEnv(gym.Env):
             self.integral_error + self.error_z * self.dt, -20.0, 20.0
         )
 
-        # LOP 4: TINH TOAN REWARD (QUALITY COST NANG CAO)
+        # Khối tổng hợp hàm thưởng đa mục tiêu tối ưu hóa chất lượng toán học C0 liên tục tại biên 2m
         diff_u = u_total - self.prev_u
         self.prev_u = u_total
 
-        weight_jump_penalty = self.lambda_w * np.sum((weights - self.prev_weights) ** 2)
-        self.prev_weights = weights
+        weight_jump_penalty = self.lambda_w * np.sum(
+            (current_weights - self.prev_weights) ** 2
+        )
+        self.prev_weights = current_weights
+
+        if abs(self.error_z) > 2.0:
+            r_precision = 1.0 - (abs(self.error_z) / 15.0)
+        else:
+            r_precision = np.exp(-self.k_e * abs(self.error_z)) + (
+                13.0 / 15.0 - np.exp(-2.0 * self.k_e)
+            )
 
         step_reward = (
-            np.exp(-self.k_e * abs(self.error_z))
+            r_precision
             - (self.w_2 * (u_total**2))
             - (self.w_du * (diff_u**2))
             - weight_jump_penalty
         )
 
-        if abs(self.error_z) < 2.0:
-            step_reward += 2.0
-
         self.max_overshoot = max(
             self.max_overshoot, max(0.0, self.current_z - self.target_z)
         )
+
+        # Khối nghiệm thu trạng thái dừng chu kỳ và trừng phạt biên cuối học thuật
         terminated = bool(self.steps >= 200 or abs(self.error_z) > 15.0)
 
         if terminated:
@@ -275,6 +291,3 @@ class MetaControlEnv(gym.Env):
             step_reward -= self.w_3 * self.max_overshoot + self.w_4 * self.steps
 
         return self._get_obs(), float(step_reward), terminated, False, {}
-
-    def render(self):
-        pass
