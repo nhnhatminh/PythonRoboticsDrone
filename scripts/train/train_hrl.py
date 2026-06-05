@@ -5,6 +5,7 @@ from stable_baselines3 import SAC
 from stable_baselines3.common.callbacks import EvalCallback
 from stable_baselines3.common.monitor import Monitor
 
+# Cấu hình định tuyến hệ thống quay ngược về thư mục gốc dự án
 project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 if project_root not in sys.path:
     sys.path.append(project_root)
@@ -15,24 +16,21 @@ from envs.hrl_control_env import HRLControlEnv
 
 def main():
     print("=" * 75)
-    print(" INITIATING HIERARCHICAL DRL (HRL) TRAINING ")
+    print(" INITIATING HIERARCHICAL DRL (HRL) CURRICULUM TRAINING ")
     print("=" * 75)
 
-    # Khoi tao thu muc luu tru log va model cho kien truc HRL
+    # Khởi tạo hạ tầng cấu trúc danh mục lưu trữ logs và models cho phân hệ HRL
     log_dir = os.path.join(DIR_CONFIG["logs"], "hrl_control")
-    os.makedirs(log_dir, exist_ok=True)
     save_path = os.path.join(DIR_CONFIG["models"], "hrl_control")
+    os.makedirs(log_dir, exist_ok=True)
     os.makedirs(save_path, exist_ok=True)
 
-    # =================================================================
-    # PHASE 1: PRE-TRAINING
-    # =================================================================
-    print("\n>>> PHASE 1: Pre-training Meta-Agent (stress_test=False)")
+    print("\n>>> PHASE 1: Pre-training Meta-Agent in calm weather (stress_test=False)")
+    print("-" * 75)
 
     env_p1 = Monitor(HRLControlEnv(render_mode=None, stress_test=False), log_dir)
     eval_env_p1 = Monitor(HRLControlEnv(render_mode=None, stress_test=False))
 
-    # Giam eval_freq do do dai meta-steps cua moi episode chi la 40
     eval_callback_p1 = EvalCallback(
         eval_env_p1,
         best_model_save_path=os.path.join(save_path, "phase1"),
@@ -43,7 +41,7 @@ def main():
         verbose=0,
     )
 
-    # Thiet lap SAC voi cac sieu tham so phu hop cho khong gian hanh dong cham (2Hz)
+    # Cấu hình tác tử SAC tối ưu hóa riêng cho dải hành động Macro-steps tần số 2 Hz
     model = SAC(
         "MlpPolicy",
         env_p1,
@@ -58,15 +56,15 @@ def main():
         seed=42,
     )
 
+    print("=> Training Phase 1...")
     model.learn(
         total_timesteps=100000, callback=eval_callback_p1, tb_log_name="sac_hrl_phase1"
     )
 
-    # =================================================================
-    # PHASE 2: FINE-TUNING
-    # =================================================================
     print("\n>>> PHASE 2: Fine-tuning Meta-Agent in Extreme Storm (stress_test=True)")
+    print("-" * 75)
 
+    # Kế thừa tệp trọng số tối ưu từ môi trường lặng gió chuyển tiếp sang bài toán kháng bão phi tuyến
     best_p1_model_path = os.path.join(save_path, "phase1", "best_model.zip")
     if os.path.exists(best_p1_model_path):
         model = SAC.load(best_p1_model_path, env=None)
@@ -86,10 +84,13 @@ def main():
         verbose=1,
     )
 
+    # TỐI ƯU CỐT LÕI: Mở rộng quy mô Phase 2 lên 300.000 steps bảo chứng bao phủ trọn vẹn không gian Macro
+    print("=> Training Phase 2...")
     model.learn(
-        total_timesteps=150000, callback=eval_callback_p2, tb_log_name="sac_hrl_phase2"
+        total_timesteps=300000, callback=eval_callback_p2, tb_log_name="sac_hrl_phase2"
     )
 
+    # Đóng gói và chuyển đổi tên file mô hình tối ưu cuối cùng phục vụ hạ tầng đánh giá vĩ mô
     best_model_default = os.path.join(save_path, "best_model.zip")
     optimized_model = os.path.join(save_path, "sac_hrl_optimized.zip")
     if os.path.exists(best_model_default):

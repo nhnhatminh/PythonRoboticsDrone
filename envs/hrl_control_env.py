@@ -46,16 +46,16 @@ class HRLControlEnv(gym.Env):
         self.min_thrust = 0.0
 
         self.k_e = 0.5
-        self.w_2 = 0.05
-        self.w_du = 0.15
+        self.w_2 = 0.002   
+        self.w_du = 0.01   
         self.lambda_meta = 0.05
 
         self.A = np.array(
             [[0.0, 1.0, 0.0], [0.0, 0.0, 0.0], [1.0, 0.0, 0.0]], dtype=np.float32
         )
         self.B = np.array([[0.0], [-1.0 / self.m], [0.0]], dtype=np.float32)
-        self.Q_base = np.diag([0.04, 0.04, 0.01])
-        self.R_base = np.array([[0.01]])
+        self.Q_base = np.diag([0.0044, 0.04, 0.0025])
+        self.R_base = np.array([[0.0044]])
 
     def reset(self, seed=None, options=None):
         super().reset(seed=seed)
@@ -110,7 +110,6 @@ class HRLControlEnv(gym.Env):
     def step(self, action):
         self.meta_steps += 1
 
-        # Giai ma ma tran tu khong gian hanh dong logarit
         q_scale = 10 ** (action[0] * 1.5)
         r_scale = 10 ** (action[1] * 1.5)
 
@@ -125,11 +124,19 @@ class HRLControlEnv(gym.Env):
         self.prev_q_scale = q_scale
         self.prev_r_scale = r_scale
 
+        try:
+            P_mat = la.solve_continuous_are(self.A, self.B, Q_current, R_current)
+            K_mat = np.linalg.inv(R_current) @ self.B.T @ P_mat
+            care_error = False
+        except la.LinAlgError:
+            care_error = True
+
         qc_history = []
         self.inner_errors = []
         self.inner_thrusts = []
         inner_wind_history = []
         inner_z_history = []
+        inner_u_history = []
 
         for _ in range(self.inner_steps):
             self.total_base_steps += 1
@@ -137,11 +144,10 @@ class HRLControlEnv(gym.Env):
             X_state = np.array(
                 [[self.error_z], [self.dot_error_z], [self.integral_error]]
             )
-            try:
-                P_mat = la.solve_continuous_are(self.A, self.B, Q_current, R_current)
-                K_mat = np.linalg.inv(R_current) @ self.B.T @ P_mat
+            
+            if not care_error:
                 u_lqr = (-(K_mat @ X_state)[0, 0]) / self.m
-            except la.LinAlgError:
+            else:
                 u_lqr = 0.0
 
             u_total = np.clip(u_lqr, -15.0, 15.0)
@@ -183,14 +189,15 @@ class HRLControlEnv(gym.Env):
             diff_u = u_total - self.prev_u
             self.prev_u = u_total
 
-            r_precision = np.exp(-self.k_e * abs(self.error_z))
-            if abs(self.error_z) < 2.0:
-                r_precision += 2.0
+            if abs(self.error_z) > 2.0:
+                r_precision = 1.0 - (abs(self.error_z) / 15.0)
+            else:
+                r_precision = np.exp(-self.k_e * abs(self.error_z)) + (13.0 / 15.0 - np.exp(-2.0 * self.k_e))
 
-            r_energy = -(u_total**2) / 225.0
-            r_smoothness = -(diff_u**2) / 25.0
+            r_energy = -(u_total**2)
+            r_smoothness = -(diff_u**2)
 
-            step_qc = r_precision + r_energy + r_smoothness
+            step_qc = r_precision + (self.w_2 * r_energy) + (self.w_du * r_smoothness)
             qc_history.append(step_qc)
 
             self.max_overshoot = max(
@@ -198,6 +205,7 @@ class HRLControlEnv(gym.Env):
             )
             self.inner_errors.append(self.error_z)
             self.inner_thrusts.append(self.actual_thrust)
+            inner_u_history.append(u_total)
 
             if abs(self.error_z) > 15.0:
                 break
@@ -225,5 +233,6 @@ class HRLControlEnv(gym.Env):
                 "inner_thrust": self.inner_thrusts,
                 "inner_error": self.inner_errors,
                 "inner_z": inner_z_history,
+                "inner_u": inner_u_history,
             },
         )
