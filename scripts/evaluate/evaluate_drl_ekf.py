@@ -22,6 +22,7 @@ def run_trajectory_episode(env, model=None, is_baseline=False):
     obs, _ = env.reset()
     done = False
     data = []
+    # Giá trị -0.81818 ánh xạ chính xác qua hàm nội suy về tỉ lệ hệ số 1.0 chuẩn hóa
     static_action = np.array([-0.81818, -0.81818, -0.81818, -0.81818], dtype=np.float32)
     cumulative_qc = 0.0
 
@@ -64,6 +65,7 @@ def execute_trajectory_assessment(model_path):
 
     for stress in [False, True]:
         scenario_label = "true" if stress else "false"
+        suffix = "stress" if stress else "nominal"
         env = DroneEKFEnv(render_mode=None, stress_test=stress)
 
         df_base, qc_base = run_trajectory_episode(env, is_baseline=True)
@@ -89,9 +91,11 @@ def execute_trajectory_assessment(model_path):
             }
         )
 
-        save_path = os.path.join(DATA_SAVE_DIR, f"stress_{scenario_label}.csv")
+        save_path = os.path.join(DATA_SAVE_DIR, f"{suffix}_telemetry.csv")
         df_merged.to_csv(save_path, index=False)
         print(f"    -> Exported Telemetry Dataset: {save_path}")
+
+    return qc_base, qc_drl
 
 
 def execute_monte_carlo_robustness(model_path, num_seeds=100):
@@ -143,7 +147,7 @@ def execute_monte_carlo_robustness(model_path, num_seeds=100):
 
 
 def execute_latency_profiling(model_path, samples=1000):
-    # Khối đo đạc phân phối xung nhịp thời gian thực hệ thống nhúng của mạng nơ-ron SAC
+    # Khối đo đạc phân phối xung nhịp thời gian thực hệ thống nhúng của mạng SAC
     env = DroneEKFEnv(render_mode=None, stress_test=False)
     model = SAC.load(model_path)
 
@@ -154,10 +158,9 @@ def execute_latency_profiling(model_path, samples=1000):
         _ = model.predict(obs, deterministic=True)
 
     for _ in range(samples):
-        start_time = time.perf_counter()
+        start_time = time.perf_counter_ns()
         _, _ = model.predict(obs, deterministic=True)
-        end_time = time.perf_counter()
-        timings.append((end_time - start_time) * 1000.0)
+        timings.append((time.perf_counter_ns() - start_time) / 1e6)
 
     df_latency = pd.DataFrame({"Inference_Time_ms": timings})
     save_path = os.path.join(DATA_SAVE_DIR, "inference_timings.csv")
@@ -172,41 +175,19 @@ def main():
 
     model_path = os.path.join(DIR_CONFIG["models"], "drl_ekf", "sac_optimized.zip")
     if not os.path.exists(model_path):
-        print(
-            f"[ERROR] Optimized SAC model weights missing for DRL EKF. Execution aborted."
-        )
+        print(f"[ERROR] Optimized SAC model weights missing for DRL EKF. Execution aborted.")
         return
 
-    env_calm = DroneEKFEnv(stress_test=False)
-    env_storm = DroneEKFEnv(stress_test=True)
-
-    print("[1/4] Evaluating flight trajectories for DRL EKF...")
-    qc_nom_base = run_trajectory_episode(env_calm, is_baseline=True)[1]
-    qc_nom_drl = run_trajectory_episode(env_calm, model=SAC.load(model_path))[1]
-
-    qc_str_base = run_trajectory_episode(env_storm, is_baseline=True)[1]
-    qc_str_drl = run_trajectory_episode(env_storm, model=SAC.load(model_path))[1]
-
-    print("\n>>> SINGLE EPISODE CUMULATIVE QC SUMMARY FOR DRL EKF:")
-    print(
-        f"    Nominal Scenario -> Static EKF: {qc_nom_base:.2f} | Full DRL EKF: {qc_nom_drl:.2f}"
-    )
-    print(
-        f"    Storm Scenario   -> Static EKF: {qc_str_base:.2f} | Full DRL EKF: {qc_str_drl:.2f}\n"
-    )
-
-    print("[2/4] Generating trajectory files across climate settings...")
+    print("[1/4] Generating trajectory files across climate settings...")
     execute_trajectory_assessment(model_path)
 
-    print("[3/4] Running Monte Carlo verification (100 seeds)...")
+    print("[2/4] Running Monte Carlo verification (100 seeds)...")
     execute_monte_carlo_robustness(model_path, num_seeds=100)
 
-    print("[4/4] Profiling hardware inference latency for DRL EKF...")
+    print("[3/4] Profiling hardware inference latency for DRL EKF...")
     execute_latency_profiling(model_path, 1000)
 
-    print(
-        f"[SUCCESS] Multi-tier evaluation for DRL EKF completed. Storage: {DATA_SAVE_DIR}"
-    )
+    print(f"[SUCCESS] Multi-tier evaluation for DRL EKF completed. Storage: {DATA_SAVE_DIR}")
 
 
 if __name__ == "__main__":

@@ -151,6 +151,8 @@ class DroneEKFEnv(gym.Env):
         else:
             wind_noise = np.random.normal(0.0, 0.1)
 
+        self.wind_noise = wind_noise
+
         target_thrust += wind_noise
 
         # Khối cập nhật động lực học phi tuyến thực tế của Drone kết hợp trễ cơ cấu chấp hành bậc 1

@@ -4,11 +4,20 @@ import numpy as np
 import matplotlib.pyplot as plt
 from stable_baselines3 import SAC
 
-project_root = os.path.abspath(
-    os.path.join(os.path.dirname(__file__), "..", "..", "..")
-)
-if project_root not in sys.path:
+# Khối định tuyến tìm thư mục gốc dự án tự động (Dynamic Project Root Resolver)
+current_dir = os.path.dirname(os.path.abspath(__file__))
+project_root = None
+while current_dir != os.path.dirname(current_dir):
+    if os.path.exists(os.path.join(current_dir, "envs")):
+        project_root = current_dir
+        break
+    current_dir = os.path.dirname(current_dir)
+
+if project_root and project_root not in sys.path:
     sys.path.append(project_root)
+else:
+    # Cơ chế fallback dự phòng cấu trúc tĩnh 4 tầng
+    sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..", "..")))
 
 from config import DIR_CONFIG
 from envs.drl_ekf_env import DroneEKFEnv
@@ -16,9 +25,9 @@ from envs.drl_ekf_env import DroneEKFEnv
 
 def run_3d_simulation(stress_test=False):
     scenario = "Extreme Storm" if stress_test else "Calm Weather"
-    print("=" * 85)
+    print("=" * 120)
     print(f" EVALUATING TRAINED AGENT (DRL-EKF) 3D | {scenario} ")
-    print("=" * 85)
+    print("=" * 120)
 
     env = DroneEKFEnv(render_mode="human", stress_test=stress_test)
     model_path = os.path.join(DIR_CONFIG["models"], "drl_ekf", "sac_optimized")
@@ -44,23 +53,32 @@ def run_3d_simulation(stress_test=False):
             obs, step_qc, terminated, truncated, info = env.step(action)
             done = terminated or truncated
 
+            # Khối bóc tách viễn trắc đa biến từ môi trường lõi đã chính quy hóa
             unwrapped_env = env.unwrapped
-
-            # Trich xuat cac dai luong dac trung cua khoi EKF phi tuyen
+            step_count = unwrapped_env.steps
+            true_z = unwrapped_env.true_z
+            z_est = unwrapped_env.est_X[0, 0]
+            v_z = unwrapped_env.true_vz
+            true_error = unwrapped_env.target_z - true_z
+            trace_P = np.trace(unwrapped_env.est_P)
+            
+            # Trích xuất dữ liệu ma trận thích nghi trực tuyến từ mạng SAC
             q_avg = (unwrapped_env.q1_scale + unwrapped_env.q2_scale) / 2.0
             r_avg = (unwrapped_env.r1_scale + unwrapped_env.r2_scale) / 2.0
-            trace_P = np.trace(unwrapped_env.est_P)
-
+            wind = getattr(unwrapped_env, "wind_noise", 0.0)
             cumulative_qc += step_qc
-            step_count = unwrapped_env.steps
-            time_s = step_count * unwrapped_env.dt
-            true_error = unwrapped_env.target_z - unwrapped_env.true_z
-            actual_thrust = unwrapped_env.actual_thrust
 
+            # Xuất log telemetry đa biến đồng bộ cấu trúc hình học thực tế và độ bất định tr(P) thích nghi
             print(
-                f"Step: {step_count:03d} | Time: {time_s:4.1f}s | Z_True: {unwrapped_env.true_z:5.2f}m | "
-                f"Z_Err: {true_error:6.3f}m | tr(P): {trace_P:6.4f} | Q: {q_avg:4.2f}, R: {r_avg:4.2f} | "
-                f"Thrust: {actual_thrust:5.2f}N | QC: {step_qc:6.2f}"
+                f"Step: {step_count:03d} | "
+                f"Z_True: {true_z:5.2f}m | "
+                f"Z_Est: {z_est:5.2f}m | "
+                f"Vz: {v_z:6.2f}m/s | "
+                f"Err: {true_error:6.3f}m | "
+                f"tr(P): {trace_P:6.4f} | "
+                f"Q_Avg: {q_avg:5.2f}, R_Avg: {r_avg:5.2f} | "
+                f"Wind: {wind:6.2f}N | "
+                f"QC: {step_qc:7.2f}"
             )
 
             plt.pause(0.01)
@@ -68,12 +86,12 @@ def run_3d_simulation(stress_test=False):
     except KeyboardInterrupt:
         print("\n[!] Simulation stopped by user.")
     finally:
-        print("-" * 85)
+        print("-" * 120)
         print("DRL-EKF 3D SIMULATION FINISHED!")
         print(f"Total Steps        : {env.unwrapped.steps}")
         print(f"Max Overshoot (OS) : {env.unwrapped.max_overshoot:.3f} m")
         print(f"Cumulative QC      : {cumulative_qc:.2f}")
-        print("=" * 85)
+        print("=" * 120)
         plt.close("all")
 
 
