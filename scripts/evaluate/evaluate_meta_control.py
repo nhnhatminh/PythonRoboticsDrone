@@ -64,7 +64,7 @@ def execute_trajectory_assessment(model_path):
     model = SAC.load(model_path)
 
     for stress in [False, True]:
-        scenario_label = "true" if stress else "false"
+        suffix = "stress" if stress else "nominal"
         env = MetaControlEnv(render_mode=None, stress_test=stress)
 
         df_pid, _ = run_trajectory_episode(env, mode="pid")
@@ -97,7 +97,7 @@ def execute_trajectory_assessment(model_path):
             }
         )
 
-        save_path = os.path.join(DATA_SAVE_DIR, f"stress_{scenario_label}.csv")
+        save_path = os.path.join(DATA_SAVE_DIR, f"{suffix}_telemetry.csv")
         df_merged.to_csv(save_path, index=False)
         print(f"    -> Exported Highly Detailed Telemetry: {save_path}")
 
@@ -184,14 +184,10 @@ def execute_latency_profiling(model_path, samples=1000):
     obs, _ = env.reset()
     timings = []
 
-    for _ in range(10):
-        _ = model.predict(obs, deterministic=True)
-
     for _ in range(samples):
-        start_time = time.perf_counter()
+        start_time = time.perf_counter_ns()
         _, _ = model.predict(obs, deterministic=True)
-        end_time = time.perf_counter()
-        timings.append((end_time - start_time) * 1000.0)
+        timings.append((time.perf_counter_ns() - start_time) / 1e6)
 
     df_latency = pd.DataFrame({"Inference_Time_ms": timings})
     save_path = os.path.join(DATA_SAVE_DIR, "inference_timings.csv")
@@ -206,49 +202,19 @@ def main():
 
     model_path = os.path.join(DIR_CONFIG["models"], "meta_control", "sac_optimized.zip")
     if not os.path.exists(model_path):
-        print(
-            f"[ERROR] Optimized SAC model weights missing for DRL Meta-Control. Execution aborted."
-        )
+        print(f"[ERROR] Optimized SAC model weights missing for DRL Meta-Control. Execution aborted.")
         return
 
-    env_calm = MetaControlEnv(stress_test=False)
-    env_storm = MetaControlEnv(stress_test=True)
-
-    print("[1/4] Evaluating individual agent responses...")
-    _, qc_nom_pid = run_trajectory_episode(env_calm, mode="pid")
-    _, qc_nom_flc = run_trajectory_episode(env_calm, mode="flc")
-    _, qc_nom_lqr = run_trajectory_episode(env_calm, mode="lqr")
-    _, qc_nom_meta = run_trajectory_episode(
-        env_calm, model=SAC.load(model_path), mode="meta"
-    )
-
-    _, qc_str_pid = run_trajectory_episode(env_storm, mode="pid")
-    _, qc_str_flc = run_trajectory_episode(env_storm, mode="flc")
-    _, qc_str_lqr = run_trajectory_episode(env_storm, mode="lqr")
-    _, qc_str_meta = run_trajectory_episode(
-        env_storm, model=SAC.load(model_path), mode="meta"
-    )
-
-    print("\n>>> SINGLE EPISODE CUMULATIVE QC SUMMARY FOR DRL META-CONTROL:")
-    print(
-        f"    Nominal Scenario -> Static PID: {qc_nom_pid:.2f} | Static FLC: {qc_nom_flc:.2f} | Static LQR: {qc_nom_lqr:.2f} | DRL Meta-Control: {qc_nom_meta:.2f}"
-    )
-    print(
-        f"    Storm Scenario   -> Static PID: {qc_str_pid:.2f} | Static FLC: {qc_str_flc:.2f} | Static LQR: {qc_str_lqr:.2f} | DRL Meta-Control: {qc_str_meta:.2f}\n"
-    )
-
-    print("[2/4] Generating detailed trajectory files across climate settings...")
+    print("[1/4] Generating detailed trajectory files across climate settings...")
     execute_trajectory_assessment(model_path)
 
-    print("[3/4] Running Monte Carlo verification (100 seeds)...")
+    print("[2/4] Running Monte Carlo verification (100 seeds)...")
     execute_monte_carlo_robustness(model_path, 100)
 
-    print("[4/4] Profiling hardware inference latency for DRL Meta-Control...")
+    print("[3/4] Profiling hardware inference latency for DRL Meta-Control...")
     execute_latency_profiling(model_path, 1000)
 
-    print(
-        f"[SUCCESS] Multi-tier evaluation for DRL Meta-Control completed. Storage: {DATA_SAVE_DIR}"
-    )
+    print(f"[SUCCESS] Multi-tier evaluation for DRL Meta-Control completed. Storage: {DATA_SAVE_DIR}")
 
 
 if __name__ == "__main__":
