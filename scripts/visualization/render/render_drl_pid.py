@@ -4,13 +4,14 @@ import numpy as np
 import matplotlib.pyplot as plt
 from stable_baselines3 import PPO
 
-# Kết nối định tuyến dự án
+# Kết nối định tuyến dự án (vị trí sâu 3 tầng thư mục)
 project_root = os.path.abspath(
     os.path.join(os.path.dirname(__file__), "..", "..", "..")
 )
-sys.path.append(project_root)
+if project_root not in sys.path:
+    sys.path.append(project_root)
 
-# Sử dụng hạ tầng chuẩn hóa
+# Sử dụng hạ tầng chuẩn hóa cấu hình danh mục
 from config import DIR_CONFIG
 from envs.drl_pid_env import DronePIDEnv
 
@@ -23,7 +24,7 @@ def run_3d_simulation(stress_test=False):
 
     env = DronePIDEnv(render_mode="human", stress_test=stress_test)
 
-    # Nạp đường dẫn từ config tập trung
+    # Nạp đường dẫn mô hình mạng nơ-ron từ cấu hình tập trung
     model_path = os.path.join(DIR_CONFIG["models"], "drl_pid", "ppo_optimized")
 
     if not os.path.exists(model_path + ".zip"):
@@ -45,7 +46,7 @@ def run_3d_simulation(stress_test=False):
         while not done:
             action, _ = model.predict(obs, deterministic=True)
 
-            # Giải mã hệ số
+            # Giải mã hệ số thích nghi của mạng nơ-ron Actor
             kp = (action[0] + 1.0) * 5.0
             ki = (action[1] + 1.0) * 0.05
             kd = (action[2] + 1.0) * 2.5
@@ -54,24 +55,25 @@ def run_3d_simulation(stress_test=False):
             cumulative_qc += step_qc
             done = terminated or truncated
 
+            # Khối bóc tách viễn trắc từ môi trường lõi đã chính quy hóa
             unwrapped_env = env.unwrapped
             step_count = unwrapped_env.steps
-            z_error = unwrapped_env.error_z
             current_z = unwrapped_env.current_z
+            z_error = unwrapped_env.error_z
+            v_z = unwrapped_env.v_z
+            int_err = unwrapped_env.integral_error
+            wind = getattr(unwrapped_env, "wind_noise", 0.0)
 
-            # Phục hồi giá trị Lực đẩy (Thrust) để chứng minh khả năng bù trọng trường
-            u_t = (
-                (kp * z_error)
-                + (ki * unwrapped_env.integral_error)
-                + (kd * unwrapped_env.dot_error_z)
-            )
-            thrust = unwrapped_env.m * (unwrapped_env.g + u_t)
-
-            # In log đồng bộ với đầy đủ thông số viễn trắc
+            # Xuất log telemetry đa biến thời gian thực lên màn hình terminal
             print(
-                f"Step: {step_count:03d} | Z: {current_z:5.2f}m | Z_Error: {z_error:6.3f}m | "
+                f"Step: {step_count:03d} | "
+                f"Z: {current_z:5.2f}m | "
+                f"Vz: {v_z:6.2f}m/s | "
+                f"Err: {z_error:6.3f}m | "
+                f"Int_Err: {int_err:7.3f}m.s | "
                 f"Kp: {kp:5.2f}, Ki: {ki:6.4f}, Kd: {kd:5.2f} | "
-                f"Thrust: {thrust:6.2f}N | QC: {step_qc:7.2f}"
+                f"Wind: {wind:6.2f}N | "
+                f"QC: {step_qc:7.2f}"
             )
 
             plt.pause(0.01)

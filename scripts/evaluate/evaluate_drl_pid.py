@@ -19,9 +19,7 @@ os.makedirs(SAVE_DIR, exist_ok=True)
 
 def get_baseline_action():
     # Ánh xạ bộ ba tham số hằng số tĩnh của chuyên gia về dải hành động [-1, 1]
-    return np.array(
-        [(5.65 / 5.0) - 1.0, (0.074 / 0.05) - 1.0, (2.95 / 2.5) - 1.0], dtype=np.float32
-    )
+    return np.array([(5.65 / 5.0) - 1.0, (0.074 / 0.05) - 1.0, (2.95 / 2.5) - 1.0], dtype=np.float32)
 
 
 def evaluate_trajectory(env, model, filename):
@@ -45,19 +43,17 @@ def evaluate_trajectory(env, model, filename):
         unwrapped = env.unwrapped
         cumulative_qc += step_qc
 
-        data.append(
-            {
-                "Time(s)": unwrapped.steps * unwrapped.dt,
-                "Target_Z(m)": unwrapped.target_z,
-                "Z(m)": unwrapped.current_z,
-                "Error(m)": unwrapped.error_z,
-                "Kp": kp,
-                "Ki": ki,
-                "Kd": kd,
-                "Thrust(N)": unwrapped.actual_thrust,
-                "QC": step_qc,
-            }
-        )
+        data.append({
+            "Time(s)": unwrapped.steps * unwrapped.dt,
+            "Target_Z(m)": unwrapped.target_z,
+            "Z(m)": unwrapped.current_z,
+            "Error(m)": unwrapped.error_z,
+            "Kp": kp,
+            "Ki": ki,
+            "Kd": kd,
+            "Thrust(N)": unwrapped.actual_thrust,
+            "QC": step_qc,
+        })
         done = terminated or truncated
 
     df = pd.DataFrame(data)
@@ -65,8 +61,8 @@ def evaluate_trajectory(env, model, filename):
     return cumulative_qc
 
 
-def evaluate_monte_carlo(env, model, ablated_model, n_episodes=100):
-    # Khối kiểm định thống kê Monte Carlo 100 seeds sòng phẳng luật phạt vật lý
+def evaluate_monte_carlo(env, model, n_episodes=100):
+    # Khối kiểm định thống kê Monte Carlo 100 seeds so sánh sòng phẳng Base vs DRL
     mc_data = []
     for seed in range(n_episodes):
         # 1. Đánh giá hệ điều khiển Baseline PID tĩnh
@@ -94,30 +90,13 @@ def evaluate_monte_carlo(env, model, ablated_model, n_episodes=100):
             done = term or trunc
         drl_rmse = np.sqrt(np.mean(np.square(drl_errors)))
 
-        # 3. Đánh giá Ablated Agent trên cùng môi trường Full QC có đầy đủ hình phạt
-        obs, _ = env.reset(seed=seed)
-        done = False
-        ablated_errors = []
-        ablated_qc_sum = 0.0
-        while not done:
-            action, _ = ablated_model.predict(obs, deterministic=True)
-            obs, reward, term, trunc, _ = env.step(action)
-            ablated_errors.append(env.unwrapped.error_z)
-            ablated_qc_sum += reward
-            done = term or trunc
-        ablated_rmse = np.sqrt(np.mean(np.square(ablated_errors)))
-
-        mc_data.append(
-            {
-                "Seed": seed,
-                "Base_RMSE": base_rmse,
-                "DRL_RMSE": drl_rmse,
-                "Ablated_RMSE": ablated_rmse,
-                "Base_QC": base_qc_sum,
-                "DRL_QC": drl_qc_sum,
-                "Ablated_QC": ablated_qc_sum,
-            }
-        )
+        mc_data.append({
+            "Seed": seed,
+            "Base_RMSE": base_rmse,
+            "DRL_RMSE": drl_rmse,
+            "Base_QC": base_qc_sum,
+            "DRL_QC": drl_qc_sum,
+        })
 
     df_mc = pd.DataFrame(mc_data)
     df_mc.to_csv(os.path.join(SAVE_DIR, "monte_carlo_results.csv"), index=False)
@@ -146,37 +125,27 @@ def main():
     env_storm = DronePIDEnv(stress_test=True)
 
     model_path = os.path.join(DIR_CONFIG["models"], "drl_pid", "ppo_optimized.zip")
-    ablated_path = os.path.join(
-        DIR_CONFIG["models"], "drl_pid_ablation", "ppo_ablated.zip"
-    )
 
-    if not os.path.exists(model_path) or not os.path.exists(ablated_path):
+    if not os.path.exists(model_path):
         print("[ERROR] Missing target zip weight archives. Pipeline terminated.")
         return
 
     model = PPO.load(model_path, env=env_calm)
-    ablated_model = PPO.load(ablated_path, env=env_calm)
 
     print("[1/4] Generating nominal flight trajectories...")
     qc_nom_base = evaluate_trajectory(env_calm, None, "nominal_base.csv")
     qc_nom_drl = evaluate_trajectory(env_calm, model, "nominal_drl.csv")
-    qc_nom_abl = evaluate_trajectory(env_calm, ablated_model, "nominal_ablation.csv")
 
     print("[2/4] Generating stress flight trajectories...")
     qc_str_base = evaluate_trajectory(env_storm, None, "stress_base.csv")
     qc_str_drl = evaluate_trajectory(env_storm, model, "stress_drl.csv")
-    qc_str_abl = evaluate_trajectory(env_storm, ablated_model, "stress_ablation.csv")
 
     print("\n>>> SINGLE EPISODE CUMULATIVE QC SUMMARY:")
-    print(
-        f"    Nominal -> Base PID: {qc_nom_base:.2f} | Full DRL: {qc_nom_drl:.2f} | Ablated: {qc_nom_abl:.2f}"
-    )
-    print(
-        f"    Storm   -> Base PID: {qc_str_base:.2f} | Full DRL: {qc_str_drl:.2f} | Ablated: {qc_str_abl:.2f}\n"
-    )
+    print(f"    Nominal -> Base PID: {qc_nom_base:.2f} | Full DRL: {qc_nom_drl:.2f}")
+    print(f"    Storm   -> Base PID: {qc_str_base:.2f} | Full DRL: {qc_str_drl:.2f}\n")
 
     print("[3/4] Running Monte Carlo simulations (100 episodes)...")
-    evaluate_monte_carlo(env_storm, model, ablated_model, 100)
+    evaluate_monte_carlo(env_storm, model, 100)
 
     print("[4/4] Profiling inference latency (1000 samples)...")
     evaluate_inference_time(env_calm, model, 1000)

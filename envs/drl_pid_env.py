@@ -115,6 +115,8 @@ class DronePIDEnv(gym.Env):
             wind_noise = np.random.normal(0, 0.1)
         target_thrust += wind_noise
 
+        self.wind_noise = wind_noise
+
         # Trễ động cơ và bão hòa lực đẩy
         self.actual_thrust += (target_thrust - self.actual_thrust) * (
             self.dt / self.tau

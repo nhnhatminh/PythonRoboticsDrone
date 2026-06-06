@@ -7,7 +7,8 @@ import matplotlib.pyplot as plt
 project_root = os.path.abspath(
     os.path.join(os.path.dirname(__file__), "..", "..", "..", "..")
 )
-sys.path.append(project_root)
+if project_root not in sys.path:
+    sys.path.append(project_root)
 
 from envs.drl_pid_env import DronePIDEnv
 
@@ -50,24 +51,25 @@ def run_baseline_3d_simulation(stress_test=False):
             cumulative_qc += step_qc
             done = terminated or truncated
 
+            # Khối bóc tách viễn trắc từ môi trường lõi đã chính quy hóa
             unwrapped_env = env.unwrapped
             step_count = unwrapped_env.steps
-            z_error = unwrapped_env.error_z
             current_z = unwrapped_env.current_z
+            z_error = unwrapped_env.error_z
+            v_z = unwrapped_env.v_z
+            int_err = unwrapped_env.integral_error
+            wind = getattr(unwrapped_env, "wind_noise", 0.0)
 
-            # Tính toán khâu lực đẩy cơ học thực tế sau giải mã
-            u_t = (
-                (kp * z_error)
-                + (ki * unwrapped_env.integral_error)
-                + (kd * unwrapped_env.dot_error_z)
-            )
-            thrust = unwrapped_env.m * (unwrapped_env.g + u_t)
-
-            # Xuất log telemetry thời gian thực lên màn hình terminal
+            # Xuất log telemetry đa biến thời gian thực lên màn hình terminal
             print(
-                f"Step: {step_count:03d} | Z: {current_z:5.2f}m | Z_Error: {z_error:6.3f}m | "
+                f"Step: {step_count:03d} | "
+                f"Z: {current_z:5.2f}m | "
+                f"Vz: {v_z:6.2f}m/s | "
+                f"Err: {z_error:6.3f}m | "
+                f"Int_Err: {int_err:7.3f}m.s | "
                 f"Kp: {kp:5.2f}, Ki: {ki:6.4f}, Kd: {kd:5.2f} | "
-                f"Thrust: {thrust:6.2f}N | QC: {step_qc:7.2f}"
+                f"Wind: {wind:6.2f}N | "
+                f"QC: {step_qc:7.2f}"
             )
 
             plt.pause(0.01)
