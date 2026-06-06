@@ -148,6 +148,8 @@ class DroneLQREnv(gym.Env):
         else:
             wind_noise = np.random.normal(0.0, 0.1)
 
+        self.wind_noise = wind_noise
+
         target_thrust += wind_noise
 
         self.actual_thrust += (target_thrust - self.actual_thrust) * (

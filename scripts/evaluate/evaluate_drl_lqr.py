@@ -22,6 +22,7 @@ def run_trajectory_episode(env, model=None, is_baseline=False):
     obs, _ = env.reset()
     done = False
     data = []
+    # Giá trị -0.81818 ánh xạ chính xác qua hàm nội suy về tỉ lệ hệ số 1.0 chuẩn hóa
     static_action = np.array([-0.81818, -0.81818, -0.81818, -0.81818], dtype=np.float32)
     cumulative_qc = 0.0
 
@@ -111,7 +112,7 @@ def execute_monte_carlo_robustness(model_path, num_seeds=100):
 
 
 def execute_latency_profiling(model_path, samples=1000):
-    # Khối đo đạc phân phối xung nhịp thời gian thực hệ thống nhúng của mạng nơ-ron SAC bằng nano giây
+    # Khối đo đạc phân phối xung nhịp thời gian thực hệ thống nhúng của mạng SAC bằng nano giây
     env = DroneLQREnv(render_mode=None, stress_test=False)
     model = SAC.load(model_path)
 

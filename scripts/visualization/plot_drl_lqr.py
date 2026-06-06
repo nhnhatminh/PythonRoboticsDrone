@@ -37,7 +37,7 @@ def plot_tracking(base_file, drl_file, title, save_name):
     plt.ylabel("Altitude Z (m)", fontweight="bold")
     plt.title(title, fontsize=12, fontweight="bold")
     
-    # Hạ thấp vị trí Legend và đẩy ra ngoài đường vẽ line
+    # Kỹ thuật External Bottom Anchoring: Hạ thấp hộp chú thích tránh đè nhãn dữ liệu
     plt.legend(loc="upper center", bbox_to_anchor=(0.5, -0.15), ncol=3)
     plt.grid(True, linestyle="--", alpha=0.5)
     plt.savefig(os.path.join(TRACKING_DIR, save_name), dpi=300, bbox_inches="tight")
@@ -56,7 +56,7 @@ def plot_error(base_file, drl_file, title, save_name):
     plt.ylabel("Error (m)", fontweight="bold")
     plt.title(title, fontsize=12, fontweight="bold")
     
-    # Hạ thấp vị trí Legend và đẩy ra ngoài đường vẽ line
+    # Kỹ thuật External Bottom Anchoring: Hạ thấp hộp chú thích tránh đè nhãn dữ liệu
     plt.legend(loc="upper center", bbox_to_anchor=(0.5, -0.18), ncol=2)
     plt.grid(True, linestyle="--", alpha=0.5)
     plt.savefig(os.path.join(ERROR_DIR, save_name), dpi=300, bbox_inches="tight")
@@ -74,7 +74,7 @@ def plot_gains(drl_file, title, save_name):
     plt.ylabel("Adaptive Scaling Factor Value", fontweight="bold")
     plt.title(title, fontsize=12, fontweight="bold")
     
-    # Hạ thấp vị trí Legend và đẩy ra ngoài đường vẽ line
+    # Kỹ thuật External Bottom Anchoring: Hạ thấp hộp chú thích tránh đè nhãn dữ liệu
     plt.legend(loc="upper center", bbox_to_anchor=(0.5, -0.18), ncol=2)
     plt.grid(True, linestyle="--", alpha=0.5)
     plt.savefig(os.path.join(GAINS_DIR, save_name), dpi=300, bbox_inches="tight")
@@ -93,7 +93,7 @@ def plot_qc_evolution(base_file, drl_file, title, save_name):
     plt.ylabel("Step Reward (QC Score)", fontweight="bold")
     plt.title(title, fontsize=12, fontweight="bold")
     
-    # Hạ thấp vị trí Legend và đẩy ra ngoài đường vẽ line
+    # Kỹ thuật External Bottom Anchoring: Alignment chuẩn hóa dưới đáy
     plt.legend(loc="upper center", bbox_to_anchor=(0.5, -0.18), ncol=2)
     plt.grid(True, linestyle="--", alpha=0.5)
     plt.savefig(os.path.join(ANALYSIS_DIR, save_name), dpi=300, bbox_inches="tight")
@@ -101,6 +101,7 @@ def plot_qc_evolution(base_file, drl_file, title, save_name):
 
 
 def plot_monte_carlo_rmse(csv_file, save_name):
+    # Biểu đồ hộp đối chứng dải sai số RMSE (Trục Log)
     file_path = os.path.join(DATA_DIR, csv_file)
     if not os.path.exists(file_path):
         return
@@ -121,6 +122,7 @@ def plot_monte_carlo_rmse(csv_file, save_name):
 
 
 def plot_monte_carlo_qc(csv_file, save_name):
+    # Biểu đồ hộp đối chứng phân phối điểm QC tổng hợp (Trục tuyến tính)
     file_path = os.path.join(DATA_DIR, csv_file)
     if not os.path.exists(file_path):
         return
