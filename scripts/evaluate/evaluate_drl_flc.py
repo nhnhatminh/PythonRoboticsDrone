@@ -5,7 +5,7 @@ import numpy as np
 import pandas as pd
 from stable_baselines3 import SAC
 
-# Cấu hình đường dẫn hệ thống về thư mục gốc dự án
+# Định cấu hình đường dẫn hệ thống về thư mục gốc của dự án
 project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 if project_root not in sys.path:
     sys.path.append(project_root)
@@ -59,23 +59,20 @@ def run_trajectory_episode(env, model=None, is_baseline=False):
     return pd.DataFrame(data), cumulative_qc
 
 
-def execute_trajectory_assessment(env, model, ablated_model, scenario):
+def execute_trajectory_assessment(env, model, scenario_suffix):
     # Khối đánh giá đáp ứng động học và xuất bản dữ liệu quỹ đạo đơn hành trình
     df_base, qc_base = run_trajectory_episode(env, is_baseline=True)
     df_drl, qc_drl = run_trajectory_episode(env, model=model)
-    df_abl, qc_abl = run_trajectory_episode(env, model=ablated_model)
 
-    df_base.to_csv(os.path.join(DATA_SAVE_DIR, f"baseline_{scenario}.csv"), index=False)
-    df_drl.to_csv(os.path.join(DATA_SAVE_DIR, f"stress_{scenario}.csv"), index=False)
-    df_abl.to_csv(os.path.join(DATA_SAVE_DIR, f"ablation_{scenario}.csv"), index=False)
+    df_base.to_csv(os.path.join(DATA_SAVE_DIR, f"{scenario_suffix}_base.csv"), index=False)
+    df_drl.to_csv(os.path.join(DATA_SAVE_DIR, f"{scenario_suffix}_drl.csv"), index=False)
 
-    return qc_base, qc_drl, qc_abl
+    return qc_base, qc_drl
 
 
-def execute_monte_carlo_robustness(model_path, ablated_path, num_seeds=100):
-    # Khối quét 100 seeds ngẫu nhiên kiểm định phân phối RMSE và điểm số QC
+def execute_monte_carlo_robustness(model_path, num_seeds=100):
+    # Khối quét 100 seeds ngẫu nhiên kiểm định phân phối RMSE và điểm số QC sòng phẳng
     model = SAC.load(model_path)
-    ablated_model = SAC.load(ablated_path)
     env = DroneFLCEnv(stress_test=True)
     baseline_action = physical_to_action(0.1, 0.2, 5.0)
     results = []
@@ -99,25 +96,13 @@ def execute_monte_carlo_robustness(model_path, ablated_path, num_seeds=100):
             drl_qc += r
             done = term or trunc
 
-        obs, _ = env.reset(seed=seed)
-        done, abl_err, abl_qc = False, [], 0.0
-        while not done:
-            obs, r, term, trunc, _ = env.step(
-                ablated_model.predict(obs, deterministic=True)[0]
-            )
-            abl_err.append(env.unwrapped.error_z)
-            abl_qc += r
-            done = term or trunc
-
         results.append(
             {
                 "Seed": seed,
                 "Base_RMSE": np.sqrt(np.mean(np.square(base_err))),
                 "Base_QC": base_qc,
-                "DRL_Warm_RMSE": np.sqrt(np.mean(np.square(drl_err))),
-                "DRL_Warm_QC": drl_qc,
-                "Ablated_RMSE": np.sqrt(np.mean(np.square(abl_err))),
-                "Ablated_QC": abl_qc,
+                "DRL_RMSE": np.sqrt(np.mean(np.square(drl_err))),
+                "DRL_QC": drl_qc,
             }
         )
     pd.DataFrame(results).to_csv(
@@ -148,49 +133,33 @@ def main():
     print("=" * 65)
 
     model_path = os.path.join(DIR_CONFIG["models"], "drl_flc", "sac_optimized.zip")
-    ablated_path = os.path.join(
-        DIR_CONFIG["models"], "drl_flc_ablation", "sac_ablated.zip"
-    )
 
-    if not os.path.exists(model_path) or not os.path.exists(ablated_path):
-        print(
-            "[ERROR] Optimized or Ablated target weights missing. Pipeline terminated."
-        )
+    if not os.path.exists(model_path):
+        print("[ERROR] Optimized target weights missing. Pipeline terminated.")
         return
 
     model = SAC.load(model_path)
-    ablated_model = SAC.load(ablated_path)
 
     env_calm = DroneFLCEnv(stress_test=False)
     env_storm = DroneFLCEnv(stress_test=True)
 
     print("[1/4] Evaluating nominal flight trajectories...")
-    qc_nom_base, qc_nom_drl, qc_nom_abl = execute_trajectory_assessment(
-        env_calm, model, ablated_model, "false"
-    )
+    qc_nom_base, qc_nom_drl = execute_trajectory_assessment(env_calm, model, "nominal")
 
     print("[2/4] Evaluating stress flight trajectories...")
-    qc_str_base, qc_str_drl, qc_str_abl = execute_trajectory_assessment(
-        env_storm, model, ablated_model, "true"
-    )
+    qc_str_base, qc_str_drl = execute_trajectory_assessment(env_storm, model, "stress")
 
     print("\n>>> SINGLE EPISODE CUMULATIVE QC SUMMARY:")
-    print(
-        f"    Nominal -> Base FLC: {qc_nom_base:.2f} | Full DRL: {qc_nom_drl:.2f} | Ablated: {qc_nom_abl:.2f}"
-    )
-    print(
-        f"    Storm   -> Base FLC: {qc_str_base:.2f} | Full DRL: {qc_str_drl:.2f} | Ablated: {qc_str_abl:.2f}\n"
-    )
+    print(f"    Nominal -> Base FLC: {qc_nom_base:.2f} | Full DRL: {qc_nom_drl:.2f}")
+    print(f"    Storm   -> Base FLC: {qc_str_base:.2f} | Full DRL: {qc_str_drl:.2f}\n")
 
     print("[3/4] Running Monte Carlo verification (100 seeds)...")
-    execute_monte_carlo_robustness(model_path, ablated_path, 100)
+    execute_monte_carlo_robustness(model_path, 100)
 
     print("[4/4] Profiling hardware inference latency...")
     execute_latency_profiling(model_path, 1000)
 
-    print(
-        f"[OK] DRL FLC evaluation complete. Clean data structured in: {DATA_SAVE_DIR}"
-    )
+    print(f"[OK] DRL FLC evaluation complete. Clean data structured in: {DATA_SAVE_DIR}")
 
 
 if __name__ == "__main__":

@@ -21,270 +21,165 @@ ANALYSIS_DIR = os.path.join(BASE_FIGURES_DIR, "analysis")
 
 for path in [TRACKING_DIR, ERROR_DIR, GAINS_DIR, ANALYSIS_DIR]:
     os.makedirs(path, exist_ok=True)
+DATA_DIR = os.path.join(DIR_CONFIG["results_trajectory"], "drl_lqr")
 
 
-def generate_time_series_plots():
-    # Khối đồ họa chuỗi thời gian: Trajectory, Error, QC Runtime, Cost Adaptation
-    print("[*] Generating DRL LQR Time-Series Academic Figures...")
+def plot_tracking(base_file, drl_file, title, save_name):
+    df_base = pd.read_csv(os.path.join(DATA_DIR, base_file))
+    df_drl = pd.read_csv(os.path.join(DATA_DIR, drl_file))
 
-    for stress in [False, True]:
-        scenario_file = "stress_true.csv" if stress else "stress_false.csv"
-        scenario_title = "Extreme Storm" if stress else "Calm Weather"
-        save_suffix = "stress" if stress else "nominal"
+    plt.figure(figsize=(10, 5.5))
+    plt.plot(df_base["Time(s)"], df_base["Target_Z(m)"], "k--", label="Target Z", linewidth=1.5)
+    plt.plot(df_base["Time(s)"], df_base["Z(m)"], label="Static LQR (Baseline)", color="#C0392B", linestyle=":", linewidth=2)
+    plt.plot(df_drl["Time(s)"], df_drl["Z(m)"], label="DRL LQR (Proposed)", color="#8E44AD", linewidth=2.5)
 
-        data_path = os.path.join(
-            DIR_CONFIG["results_trajectory"], "drl_lqr", scenario_file
-        )
-        if not os.path.exists(data_path):
-            print(f"[WARNING] Trajectory data missing at: {data_path}. Skipping.")
-            continue
-
-        df = pd.read_csv(data_path)
-        time = df["Time(s)"]
-
-        # 1. Đồ thị Performance bám quỹ đạo độ cao phương đứng
-        plt.figure(figsize=(11, 5))
-        plt.plot(time, df["Target_Z(m)"], "k--", label="Target Altitude", linewidth=2)
-        plt.plot(
-            time,
-            df["Base_Z(m)"],
-            label="Static LQR (Baseline)",
-            color="#E74C3C",
-            linestyle=":",
-            linewidth=2,
-        )
-        plt.plot(
-            time,
-            df["DRL_Z(m)"],
-            label="DRL LQR (Proposed)",
-            color="#8E44AD",
-            linewidth=2.5,
-        )
-        plt.title(
-            f"Trajectory Tracking Response under Nonlinear Dynamics\nControl Framework: DRL LQR | Scenario: {scenario_title}",
-            fontsize=12,
-            fontweight="bold",
-        )
-        plt.xlabel("Time (s)", fontweight="bold")
-        plt.ylabel("Altitude Z (m)", fontweight="bold")
-        plt.legend(loc="upper right")
-        plt.grid(True, linestyle="--", alpha=0.6)
-        plt.savefig(
-            os.path.join(TRACKING_DIR, f"{save_suffix}_tracking.png"),
-            dpi=300,
-            bbox_inches="tight",
-        )
-        plt.close()
-
-        # 2. Đồ thị Hội tụ sai số hình học dải thời gian thực
-        plt.figure(figsize=(11, 5))
-        plt.plot(
-            time,
-            df["Base_Error(m)"],
-            label="Static LQR Error",
-            color="#C0392B",
-            linestyle=":",
-            linewidth=2,
-        )
-        plt.plot(
-            time,
-            df["DRL_Error(m)"],
-            label="DRL LQR Error",
-            color="#F39C12",
-            linewidth=2,
-        )
-        plt.axhline(0, color="black", linestyle="-", alpha=0.4, linewidth=1)
-        plt.title(
-            f"Tracking Error Convergence Profile\nControl Framework: DRL LQR | Scenario: {scenario_title}",
-            fontsize=12,
-            fontweight="bold",
-        )
-        plt.xlabel("Time (s)", fontweight="bold")
-        plt.ylabel("Error (m)", fontweight="bold")
-        plt.legend(loc="upper right")
-        plt.grid(True, linestyle="--", alpha=0.6)
-        plt.savefig(
-            os.path.join(ERROR_DIR, f"{save_suffix}_error.png"),
-            dpi=300,
-            bbox_inches="tight",
-        )
-        plt.close()
-
-        # 3. Đồ thị Tiến hóa điểm số QC tức thời từng bước thời gian
-        plt.figure(figsize=(11, 5))
-        plt.plot(
-            time,
-            df["Base_QC"],
-            label="Static LQR QC Step Reward",
-            color="#1ABC9C",
-            linestyle=":",
-            linewidth=2,
-        )
-        plt.plot(
-            time,
-            df["DRL_QC"],
-            label="DRL LQR QC Step Reward (Proposed)",
-            color="#2ECC71",
-            linewidth=2.5,
-        )
-        plt.title(
-            f"Runtime Quality Cost (QC) Optimization Profile\nControl Framework: DRL LQR | Scenario: {scenario_title}",
-            fontsize=12,
-            fontweight="bold",
-        )
-        plt.xlabel("Time (s)", fontweight="bold")
-        plt.ylabel("Step Reward (QC Score)", fontweight="bold")
-        plt.legend(loc="lower right")
-        plt.grid(True, linestyle="--", alpha=0.6)
-        plt.savefig(
-            os.path.join(BASE_FIGURES_DIR, f"{save_suffix}_qc_evolution.png"),
-            dpi=300,
-            bbox_inches="tight",
-        )
-        plt.close()
-
-        # 4. Đồ thị Cơ chế đồng chỉnh ma trận nhiễu hệ thống thích nghi online
-        plt.figure(figsize=(11, 5))
-        plt.plot(
-            time,
-            df["DRL_Q_Scale"],
-            label="Q Matrix Diagonal Scaling Factor (Mean)",
-            color="#2980B9",
-            linewidth=2,
-        )
-        plt.plot(
-            time,
-            df["DRL_R_Scale"],
-            label="R Matrix Scaling Factor",
-            color="#D35400",
-            linewidth=2,
-        )
-        plt.title(
-            f"Dynamic Cost Matrices Adaptation Profile\nControl Framework: DRL LQR | Scenario: {scenario_title}",
-            fontsize=12,
-            fontweight="bold",
-        )
-        plt.xlabel("Time (s)", fontweight="bold")
-        plt.ylabel("Scaling Factor Value", fontweight="bold")
-        plt.legend(loc="upper right")
-        plt.grid(True, linestyle="--", alpha=0.6)
-        plt.savefig(
-            os.path.join(GAINS_DIR, f"{save_suffix}_gains.png"),
-            dpi=300,
-            bbox_inches="tight",
-        )
-        plt.close()
+    plt.xlabel("Time (s)", fontweight="bold")
+    plt.ylabel("Altitude Z (m)", fontweight="bold")
+    plt.title(title, fontsize=12, fontweight="bold")
+    
+    # Hạ thấp vị trí Legend và đẩy ra ngoài đường vẽ line
+    plt.legend(loc="upper center", bbox_to_anchor=(0.5, -0.15), ncol=3)
+    plt.grid(True, linestyle="--", alpha=0.5)
+    plt.savefig(os.path.join(TRACKING_DIR, save_name), dpi=300, bbox_inches="tight")
+    plt.close()
 
 
-def generate_statistical_plots():
-    # Khối đồ họa thống kê vĩ mô: Monte Carlo RMSE, Monte Carlo QC, Inference Latency
-    print("[*] Generating DRL LQR Statistical Analysis Figures...")
+def plot_error(base_file, drl_file, title, save_name):
+    df_base = pd.read_csv(os.path.join(DATA_DIR, base_file))
+    df_drl = pd.read_csv(os.path.join(DATA_DIR, drl_file))
 
-    trajectory_dir = os.path.join(DIR_CONFIG["results_trajectory"], "drl_lqr")
-    mc_path = os.path.join(trajectory_dir, "monte_carlo_results.csv")
-    latency_path = os.path.join(trajectory_dir, "inference_timings.csv")
+    plt.figure(figsize=(10, 4.5))
+    plt.plot(df_base["Time(s)"], df_base["Error(m)"], label="Static LQR Error", color="#C0392B", alpha=0.7, linestyle=":")
+    plt.plot(df_drl["Time(s)"], df_drl["Error(m)"], label="DRL LQR Error", color="#F39C12", linewidth=2)
 
-    # 1. Đồ thị hộp Boxplot kiểm chứng độ bền vững hình học (RMSE) qua 100 Seeds
-    if os.path.exists(mc_path):
-        df_mc = pd.read_csv(mc_path)
+    plt.xlabel("Time (s)", fontweight="bold")
+    plt.ylabel("Error (m)", fontweight="bold")
+    plt.title(title, fontsize=12, fontweight="bold")
+    
+    # Hạ thấp vị trí Legend và đẩy ra ngoài đường vẽ line
+    plt.legend(loc="upper center", bbox_to_anchor=(0.5, -0.18), ncol=2)
+    plt.grid(True, linestyle="--", alpha=0.5)
+    plt.savefig(os.path.join(ERROR_DIR, save_name), dpi=300, bbox_inches="tight")
+    plt.close()
 
-        plt.figure(figsize=(8, 6))
-        df_rmse = df_mc.melt(
-            id_vars=["Seed"],
-            value_vars=["Base_RMSE", "DRL_Warm_RMSE"],
-            var_name="Controller",
-            value_name="RMSE",
-        )
-        df_rmse["Controller"] = df_rmse["Controller"].replace(
-            {
-                "Base_RMSE": "Static LQR (Baseline)",
-                "DRL_Warm_RMSE": "DRL LQR (Proposed)",
-            }
-        )
-        sns.boxplot(
-            x="Controller",
-            y="RMSE",
-            hue="Controller",
-            data=df_rmse,
-            palette=["#A2D9CE", "#F5CBA7"],
-            width=0.4,
-            legend=False,
-        )
-        plt.yscale("log")
-        plt.title(
-            "Monte Carlo Analysis: RMSE Robustness Verification (100 Seeds)\nControl Framework: DRL LQR | Target: 10m Altitude Step Request",
-            fontsize=11,
-            fontweight="bold",
-        )
-        plt.ylabel("Global RMSE (m) [Log Scale]", fontweight="bold")
-        plt.xlabel("Control Architecture", fontweight="bold")
-        plt.grid(True, which="both", linestyle="--", alpha=0.5)
-        save_path = os.path.join(ANALYSIS_DIR, "monte_carlo_boxplot.png")
-        plt.savefig(save_path, dpi=300, bbox_inches="tight")
-        plt.close()
 
-        # 2. Đồ thị hộp Boxplot kiểm chứng độ tối ưu điểm thưởng (Cumulative QC) qua 100 Seeds
-        plt.figure(figsize=(8, 6))
-        df_qc = df_mc.melt(
-            id_vars=["Seed"],
-            value_vars=["Base_QC", "DRL_Warm_QC"],
-            var_name="Controller",
-            value_name="QC",
-        )
-        df_qc["Controller"] = df_qc["Controller"].replace(
-            {"Base_QC": "Static LQR (Baseline)", "DRL_Warm_QC": "DRL LQR (Proposed)"}
-        )
-        sns.boxplot(
-            x="Controller",
-            y="QC",
-            hue="Controller",
-            data=df_qc,
-            palette=["#A2D9CE", "#FCF3CF"],
-            width=0.4,
-            legend=False,
-        )
-        plt.title(
-            "Monte Carlo Analysis: Optimality Verification via Cumulative QC (100 Seeds)\nControl Framework: DRL LQR | Target: 10m Altitude Step Request",
-            fontsize=11,
-            fontweight="bold",
-        )
-        plt.ylabel("Cumulative Episode QC Points", fontweight="bold")
-        plt.xlabel("Control Architecture", fontweight="bold")
-        plt.grid(True, linestyle="--", alpha=0.5)
-        save_path = os.path.join(ANALYSIS_DIR, "monte_carlo_qc_boxplot.png")
-        plt.savefig(save_path, dpi=300, bbox_inches="tight")
-        plt.close()
+def plot_gains(drl_file, title, save_name):
+    df_drl = pd.read_csv(os.path.join(DATA_DIR, drl_file))
 
-    # 3. Đồ thị vĩ cầm Violin phân phối xung nhịp thời gian thực của mạng SAC
-    if os.path.exists(latency_path):
-        df_latency = pd.read_csv(latency_path)
-        plt.figure(figsize=(7, 6))
-        sns.violinplot(
-            y="Inference_Time_ms",
-            data=df_latency,
-            color="#5DADE2",
-            inner="quartile",
-            cut=0,
-        )
-        plt.title(
-            "Neural Network Inference Latency Distribution\nControl Framework: DRL LQR | Core Algorithm: Continuous SAC",
-            fontsize=11,
-            fontweight="bold",
-        )
-        plt.ylabel("Inference Time per Step (ms)", fontweight="bold")
-        plt.grid(True, linestyle="--", alpha=0.5)
-        save_path = os.path.join(ANALYSIS_DIR, "inference_violin.png")
-        plt.savefig(save_path, dpi=300, bbox_inches="tight")
-        plt.close()
+    plt.figure(figsize=(10, 5))
+    plt.plot(df_drl["Time(s)"], df_drl["Q_Scale"], label="Q Matrix Scaling (Mean)", color="#2980B9", linewidth=1.8)
+    plt.plot(df_drl["Time(s)"], df_drl["R_Scale"], label="R Matrix Scaling", color="#D35400", linewidth=1.8)
+
+    plt.xlabel("Time (s)", fontweight="bold")
+    plt.ylabel("Adaptive Scaling Factor Value", fontweight="bold")
+    plt.title(title, fontsize=12, fontweight="bold")
+    
+    # Hạ thấp vị trí Legend và đẩy ra ngoài đường vẽ line
+    plt.legend(loc="upper center", bbox_to_anchor=(0.5, -0.18), ncol=2)
+    plt.grid(True, linestyle="--", alpha=0.5)
+    plt.savefig(os.path.join(GAINS_DIR, save_name), dpi=300, bbox_inches="tight")
+    plt.close()
+
+
+def plot_qc_evolution(base_file, drl_file, title, save_name):
+    df_base = pd.read_csv(os.path.join(DATA_DIR, base_file))
+    df_drl = pd.read_csv(os.path.join(DATA_DIR, drl_file))
+
+    plt.figure(figsize=(10, 4.5))
+    plt.plot(df_base["Time(s)"], df_base["QC"], label="Static LQR QC", color="#C0392B", alpha=0.6, linestyle=":")
+    plt.plot(df_drl["Time(s)"], df_drl["QC"], label="DRL LQR QC (Proposed)", color="#2ECC71", linewidth=2)
+
+    plt.xlabel("Time (s)", fontweight="bold")
+    plt.ylabel("Step Reward (QC Score)", fontweight="bold")
+    plt.title(title, fontsize=12, fontweight="bold")
+    
+    # Hạ thấp vị trí Legend và đẩy ra ngoài đường vẽ line
+    plt.legend(loc="upper center", bbox_to_anchor=(0.5, -0.18), ncol=2)
+    plt.grid(True, linestyle="--", alpha=0.5)
+    plt.savefig(os.path.join(ANALYSIS_DIR, save_name), dpi=300, bbox_inches="tight")
+    plt.close()
+
+
+def plot_monte_carlo_rmse(csv_file, save_name):
+    file_path = os.path.join(DATA_DIR, csv_file)
+    if not os.path.exists(file_path):
+        return
+
+    df = pd.read_csv(file_path)
+    df_melted = df.melt(id_vars=["Seed"], value_vars=["Base_RMSE", "DRL_RMSE"], var_name="Controller", value_name="RMSE (m)")
+    df_melted["Controller"] = df_melted["Controller"].map({"Base_RMSE": "Static LQR", "DRL_RMSE": "DRL LQR (Proposed)"})
+
+    plt.figure(figsize=(7, 5.5))
+    sns.boxplot(x="Controller", y="RMSE (m)", data=df_melted, palette=["#A2D9CE", "#F5CBA7"], width=0.3)
+    plt.yscale("log")
+    plt.ylabel("Global RMSE (m) [Log Scale]", fontweight="bold")
+    plt.xlabel("Control Mode", fontweight="bold")
+    plt.title("Monte Carlo Analysis: Global RMSE (100 Seeds)", fontsize=12, fontweight="bold")
+    plt.grid(True, axis="y", alpha=0.3, which="both")
+    plt.savefig(os.path.join(ANALYSIS_DIR, save_name), dpi=300, bbox_inches="tight")
+    plt.close()
+
+
+def plot_monte_carlo_qc(csv_file, save_name):
+    file_path = os.path.join(DATA_DIR, csv_file)
+    if not os.path.exists(file_path):
+        return
+
+    df = pd.read_csv(file_path)
+    df_melted = df.melt(id_vars=["Seed"], value_vars=["Base_QC", "DRL_QC"], var_name="Controller", value_name="Cumulative QC")
+    df_melted["Controller"] = df_melted["Controller"].map({"Base_QC": "Static LQR", "DRL_QC": "DRL LQR (Proposed)"})
+
+    plt.figure(figsize=(7, 5.5))
+    sns.boxplot(x="Controller", y="Cumulative QC", data=df_melted, palette=["#A2D9CE", "#FCF3CF"], width=0.3)
+    plt.ylabel("Cumulative Episode QC Points", fontweight="bold")
+    plt.xlabel("Control Mode", fontweight="bold")
+    plt.title("Monte Carlo Analysis: Cumulative QC (100 Seeds)", fontsize=12, fontweight="bold")
+    plt.grid(True, axis="y", alpha=0.3)
+    plt.savefig(os.path.join(ANALYSIS_DIR, save_name), dpi=300, bbox_inches="tight")
+    plt.close()
+
+
+def plot_inference_time(csv_file, save_name):
+    file_path = os.path.join(DATA_DIR, csv_file)
+    if not os.path.exists(file_path):
+        return
+
+    df = pd.read_csv(file_path)
+    q99 = df["Inference_Time_ms"].quantile(0.99)
+    filtered_df = df[df["Inference_Time_ms"] <= q99]
+
+    plt.figure(figsize=(6, 5))
+    sns.violinplot(y=filtered_df["Inference_Time_ms"], color="#5DADE2", inner="quartile", cut=0)
+    plt.ylabel("Inference Latency Time (ms)", fontweight="bold")
+    plt.title("Inference Latency Density Profile (SAC)", fontsize=12, fontweight="bold")
+    plt.grid(True, axis="y", alpha=0.3)
+    plt.savefig(os.path.join(ANALYSIS_DIR, save_name), dpi=300, bbox_inches="tight")
+    plt.close()
 
 
 def main():
     print("=" * 70)
-    print(" EXECUTING ACADEMIC PLOTTING PIPELINE FOR DRL LQR ")
+    print(" GENERATING ACADEMIC PLOTS FOR DRL-LQR ")
     print("=" * 70)
-    generate_time_series_plots()
-    generate_statistical_plots()
-    print("[SUCCESS] All structured figures for DRL LQR generated successfully.")
+
+    if os.path.exists(os.path.join(DATA_DIR, "nominal_base.csv")):
+        plot_tracking("nominal_base.csv", "nominal_drl.csv", "Flight Tracking: Nominal Flight", "nominal_tracking.png")
+        plot_error("nominal_base.csv", "nominal_drl.csv", "Tracking Error: Nominal Flight", "nominal_error.png")
+        plot_gains("nominal_drl.csv", "Adaptive Scales: Nominal Flight", "nominal_gains.png")
+        plot_qc_evolution("nominal_base.csv", "nominal_drl.csv", "Runtime QC Evolution: Nominal Flight", "nominal_qc_evolution.png")
+        print("[+] Generated Nominal Flight Plots.")
+
+    if os.path.exists(os.path.join(DATA_DIR, "stress_base.csv")):
+        plot_tracking("stress_base.csv", "stress_drl.csv", "Flight Tracking: Stress Test", "stress_tracking.png")
+        plot_error("stress_base.csv", "stress_drl.csv", "Tracking Error: Stress Test", "stress_error.png")
+        plot_gains("stress_drl.csv", "Adaptive Scales: Stress Test", "stress_gains.png")
+        plot_qc_evolution("stress_base.csv", "stress_drl.csv", "Runtime QC Evolution: Stress Test", "stress_qc_evolution.png")
+        print("[+] Generated Stress Test Plots.")
+
+    plot_monte_carlo_rmse("monte_carlo_results.csv", "monte_carlo_boxplot.png")
+    plot_monte_carlo_qc("monte_carlo_results.csv", "monte_carlo_qc_boxplot.png")
+    plot_inference_time("inference_timings.csv", "inference_violin.png")
+    print("[+] Generated Monte Carlo and Inference Analysis Plots.")
 
 
 if __name__ == "__main__":

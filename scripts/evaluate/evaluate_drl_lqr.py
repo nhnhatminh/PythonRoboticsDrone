@@ -36,9 +36,7 @@ def run_trajectory_episode(env, model=None, is_baseline=False):
         cumulative_qc += step_qc
 
         unwrapped = env.unwrapped
-        q_avg_scale = (
-            unwrapped.q1_scale + unwrapped.q2_scale + unwrapped.q3_scale
-        ) / 3.0
+        q_avg_scale = (unwrapped.q1_scale + unwrapped.q2_scale + unwrapped.q3_scale) / 3.0
         r_scale = unwrapped.r_scale
 
         data.append(
@@ -56,42 +54,19 @@ def run_trajectory_episode(env, model=None, is_baseline=False):
     return pd.DataFrame(data), cumulative_qc
 
 
-def execute_trajectory_assessment(model_path):
+def execute_trajectory_assessment(env, model, scenario_suffix):
     # Khối đánh giá và xuất bản dữ liệu quỹ đạo đáp ứng động học đơn hành trình
-    model = SAC.load(model_path)
+    df_base, qc_base = run_trajectory_episode(env, is_baseline=True)
+    df_drl, qc_drl = run_trajectory_episode(env, model=model, is_baseline=False)
 
-    for stress in [False, True]:
-        scenario_label = "true" if stress else "false"
-        env = DroneLQREnv(render_mode=None, stress_test=stress)
+    df_base.to_csv(os.path.join(DATA_SAVE_DIR, f"{scenario_suffix}_base.csv"), index=False)
+    df_drl.to_csv(os.path.join(DATA_SAVE_DIR, f"{scenario_suffix}_drl.csv"), index=False)
 
-        df_base, qc_base = run_trajectory_episode(env, is_baseline=True)
-        df_drl, qc_drl = run_trajectory_episode(env, model=model, is_baseline=False)
-
-        max_len = max(len(df_base), len(df_drl))
-        master_time = np.arange(max_len) * env.unwrapped.dt
-
-        df_merged = pd.DataFrame(
-            {
-                "Time(s)": master_time,
-                "Target_Z(m)": env.unwrapped.target_z,
-                "Base_Z(m)": pd.Series(df_base["Z(m)"]),
-                "DRL_Z(m)": pd.Series(df_drl["Z(m)"]),
-                "Base_Error(m)": pd.Series(df_base["Error(m)"]),
-                "DRL_Error(m)": pd.Series(df_drl["Error(m)"]),
-                "DRL_Q_Scale": pd.Series(df_drl["Q_Scale"]),
-                "DRL_R_Scale": pd.Series(df_drl["R_Scale"]),
-                "Base_QC": pd.Series(df_base["QC"]),
-                "DRL_QC": pd.Series(df_drl["QC"]),
-            }
-        )
-
-        save_path = os.path.join(DATA_SAVE_DIR, f"stress_{scenario_label}.csv")
-        df_merged.to_csv(save_path, index=False)
-        print(f"    -> Exported Telemetry Dataset: {save_path}")
+    return qc_base, qc_drl
 
 
 def execute_monte_carlo_robustness(model_path, num_seeds=100):
-    # Khối chạy thực nghiệm Monte Carlo qua 100 hạt giống kiểm định độ ổn định thống kê và phần thưởng
+    # Khối chạy thực nghiệm Monte Carlo qua 100 hạt giống kiểm định độ ổn định thống kê sòng phẳng
     model = SAC.load(model_path)
     env = DroneLQREnv(render_mode=None, stress_test=True)
 
@@ -124,39 +99,34 @@ def execute_monte_carlo_robustness(model_path, num_seeds=100):
             {
                 "Seed": seed,
                 "Base_RMSE": base_rmse,
-                "DRL_Warm_RMSE": drl_rmse,
+                "DRL_RMSE": drl_rmse,
                 "Base_QC": base_qc,
-                "DRL_Warm_QC": drl_qc,
+                "DRL_QC": drl_qc,
             }
         )
 
     df_mc = pd.DataFrame(results)
     save_path = os.path.join(DATA_SAVE_DIR, "monte_carlo_results.csv")
     df_mc.to_csv(save_path, index=False)
-    print(f"    -> Exported Statistical Analysis Data: {save_path}")
 
 
 def execute_latency_profiling(model_path, samples=1000):
-    # Khối đo đạc phân phối xung nhịp thời gian thực hệ thống nhúng của mạng nơ-ron SAC
+    # Khối đo đạc phân phối xung nhịp thời gian thực hệ thống nhúng của mạng nơ-ron SAC bằng nano giây
     env = DroneLQREnv(render_mode=None, stress_test=False)
     model = SAC.load(model_path)
 
     obs, _ = env.reset()
     timings = []
 
-    for _ in range(10):
-        _ = model.predict(obs, deterministic=True)
-
     for _ in range(samples):
-        start_time = time.perf_counter()
+        start_time = time.perf_counter_ns()
         _, _ = model.predict(obs, deterministic=True)
-        end_time = time.perf_counter()
-        timings.append((end_time - start_time) * 1000.0)
+        end_time = time.perf_counter_ns()
+        timings.append((end_time - start_time) / 1e6)
 
     df_latency = pd.DataFrame({"Inference_Time_ms": timings})
     save_path = os.path.join(DATA_SAVE_DIR, "inference_timings.csv")
     df_latency.to_csv(save_path, index=False)
-    print(f"    -> Exported Hardware Telemetry Profile: {save_path}")
 
 
 def main():
@@ -167,41 +137,29 @@ def main():
     model_path = os.path.join(DIR_CONFIG["models"], "drl_lqr", "sac_optimized.zip")
 
     if not os.path.exists(model_path):
-        print(
-            "[ERROR] Optimized target weights missing for DRL LQR. Execution aborted."
-        )
+        print("[ERROR] Optimized target weights missing for DRL LQR. Execution aborted.")
         return
+
+    model = SAC.load(model_path)
 
     env_calm = DroneLQREnv(stress_test=False)
     env_storm = DroneLQREnv(stress_test=True)
 
     print("[1/4] Evaluating flight trajectories for DRL LQR...")
-    qc_nom_base = run_trajectory_episode(env_calm, is_baseline=True)[1]
-    qc_nom_drl = run_trajectory_episode(env_calm, model=SAC.load(model_path))[1]
-
-    qc_str_base = run_trajectory_episode(env_storm, is_baseline=True)[1]
-    qc_str_drl = run_trajectory_episode(env_storm, model=SAC.load(model_path))[1]
+    qc_nom_base, qc_nom_drl = execute_trajectory_assessment(env_calm, model, "nominal")
+    qc_str_base, qc_str_drl = execute_trajectory_assessment(env_storm, model, "stress")
 
     print("\n>>> SINGLE EPISODE CUMULATIVE QC SUMMARY FOR DRL LQR:")
-    print(
-        f"    Nominal Scenario -> Static LQR: {qc_nom_base:.2f} | Full DRL LQR: {qc_nom_drl:.2f}"
-    )
-    print(
-        f"    Storm Scenario   -> Static LQR: {qc_str_base:.2f} | Full DRL LQR: {qc_str_drl:.2f}\n"
-    )
+    print(f"    Nominal Scenario -> Static LQR: {qc_nom_base:.2f} | Full DRL LQR: {qc_nom_drl:.2f}")
+    print(f"    Storm Scenario   -> Static LQR: {qc_str_base:.2f} | Full DRL LQR: {qc_str_drl:.2f}\n")
 
-    print("[2/4] Generating trajectory files across climate settings...")
-    execute_trajectory_assessment(model_path)
-
-    print("[3/4] Running Monte Carlo verification (100 seeds)...")
+    print("[2/4] Running Monte Carlo verification (100 seeds)...")
     execute_monte_carlo_robustness(model_path, 100)
 
-    print("[4/4] Profiling hardware inference latency for DRL LQR...")
+    print("[3/4] Profiling hardware inference latency for DRL LQR...")
     execute_latency_profiling(model_path, 1000)
 
-    print(
-        f"[SUCCESS] Multi-tier evaluation for DRL LQR completed. Storage: {DATA_SAVE_DIR}"
-    )
+    print(f"[SUCCESS] Multi-tier evaluation for DRL LQR completed. Storage: {DATA_SAVE_DIR}")
 
 
 if __name__ == "__main__":

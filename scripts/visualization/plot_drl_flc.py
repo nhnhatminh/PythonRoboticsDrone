@@ -5,6 +5,7 @@ import numpy as np
 import matplotlib.pyplot as plt
 import seaborn as sns
 
+# Kết nối định tuyến hệ thống nạp cấu hình dự án
 project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 if project_root not in sys.path:
     sys.path.append(project_root)
@@ -22,139 +23,166 @@ for path in [TRACKING_DIR, ERROR_DIR, GAINS_DIR, ANALYSIS_DIR]:
 DATA_DIR = os.path.join(DIR_CONFIG["results_trajectory"], "drl_flc")
 
 
-def plot_scenarios():
-    for stress in [False, True]:
-        lbl = "true" if stress else "false"
-        s_title = "Extreme Storm" if stress else "Calm Weather"
+def plot_tracking(base_file, drl_file, title, save_name):
+    df_base = pd.read_csv(os.path.join(DATA_DIR, base_file))
+    df_drl = pd.read_csv(os.path.join(DATA_DIR, drl_file))
 
-        df_base = pd.read_csv(os.path.join(DATA_DIR, f"baseline_{lbl}.csv"))
-        df_drl = pd.read_csv(os.path.join(DATA_DIR, f"stress_{lbl}.csv"))
-        df_abl = pd.read_csv(os.path.join(DATA_DIR, f"ablation_{lbl}.csv"))
+    plt.figure(figsize=(10, 5.5))
+    plt.plot(df_base["Time(s)"], df_base["Target_Z(m)"], "k--", label="Target Z", linewidth=1.5)
+    plt.plot(df_base["Time(s)"], df_base["Z(m)"], label="Static FLC (Baseline)", color="#C0392B", linestyle=":", linewidth=2)
+    plt.plot(df_drl["Time(s)"], df_drl["Z(m)"], label="DRL-FLC (Proposed)", color="#2980B9", linewidth=2)
 
-        # 1. Tracking Plot
-        plt.figure(figsize=(10, 5))
-        plt.plot(
-            df_drl["Time(s)"], df_drl["Target_Z(m)"], "k--", label="Target Altitude"
-        )
-        plt.plot(
-            df_base["Time(s)"], df_base["Z(m)"], "r:", label="Static FLC (Baseline)"
-        )
-        plt.plot(df_drl["Time(s)"], df_drl["Z(m)"], "b-", label="DRL-FLC (Proposed)")
-        plt.title(f"Trajectory Tracking response - {s_title}", fontweight="bold")
-        plt.xlabel("Time (s)"), plt.ylabel("Altitude Z (m)"), plt.legend(), plt.grid(
-            True
-        )
-        plt.savefig(os.path.join(TRACKING_DIR, f"{lbl}_tracking.png"), dpi=300)
-        plt.close()
-
-        # 2. Error Plot
-        plt.figure(figsize=(10, 4))
-        plt.plot(
-            df_base["Time(s)"], df_base["Error(m)"], "r:", label="Static FLC Error"
-        )
-        plt.plot(df_drl["Time(s)"], df_drl["Error(m)"], "g-", label="DRL-FLC Error")
-        plt.title(f"Tracking Error Profile - {s_title}", fontweight="bold")
-        plt.xlabel("Time (s)"), plt.ylabel("Error (m)"), plt.legend(), plt.grid(True)
-        plt.savefig(os.path.join(ERROR_DIR, f"{lbl}_error.png"), dpi=300)
-        plt.close()
-
-        # 3. Gains Plot
-        plt.figure(figsize=(10, 4.5))
-        plt.plot(df_drl["Time(s)"], df_drl["Ke"], label="Ke", color="#2980B9")
-        plt.plot(df_drl["Time(s)"], df_drl["Kde"], label="Kde", color="#16A085")
-        plt.plot(df_drl["Time(s)"], df_drl["Ku"], label="Ku", color="#D35400")
-        plt.title(f"SAC Dynamic Scaling Factors Profile - {s_title}", fontweight="bold")
-        plt.xlabel("Time (s)"), plt.ylabel("Scaling Values"), plt.legend(
-            ncol=3
-        ), plt.grid(True)
-        plt.savefig(os.path.join(GAINS_DIR, f"{lbl}_gains.png"), dpi=300)
-        plt.close()
-
-        # 4. Ablation Dashboard (Tracking + Thrust Chattering)
-        fig, axs = plt.subplots(2, 1, figsize=(10, 7), sharex=True)
-        axs[0].plot(df_drl["Time(s)"], df_drl["Target_Z(m)"], "k--")
-        axs[0].plot(df_drl["Time(s)"], df_drl["Z(m)"], "b-", label="Full QC DRL-FLC")
-        axs[0].plot(
-            df_abl["Time(s)"],
-            df_abl["Z(m)"],
-            linestyle="-",
-            label="Ablated FLC (w2=0, w_du=0)",
-            color="#E67E22",
-        )
-        axs[0].set_ylabel("Altitude Z (m)"), axs[0].legend(), axs[0].grid(True)
-
-        axs[1].plot(
-            df_drl["Time(s)"],
-            df_drl["Thrust(N)"],
-            "g-",
-            label="Full QC Controlled Thrust",
-        )
-        axs[1].plot(
-            df_abl["Time(s)"],
-            df_abl["Thrust(N)"],
-            "r-",
-            label="Ablated Destructive Thrust (Chattering)",
-            alpha=0.6,
-        )
-        axs[1].set_xlabel("Time (s)"), axs[1].set_ylabel("Thrust (N)"), axs[
-            1
-        ].legend(), axs[1].grid(True)
-        plt.savefig(
-            os.path.join(ANALYSIS_DIR, f"ablation_comparison_{lbl}.png"), dpi=300
-        )
-        plt.close()
+    plt.xlabel("Time (s)", fontweight="bold")
+    plt.ylabel("Altitude Z (m)", fontweight="bold")
+    plt.title(title, fontsize=12, fontweight="bold")
+    
+    # Định cấu hình đẩy ô chú thích xuống dưới biểu đồ tránh đè đường line
+    plt.legend(loc="upper center", bbox_to_anchor=(0.5, -0.15), ncol=3)
+    plt.grid(True, linestyle="--", alpha=0.5)
+    plt.savefig(os.path.join(TRACKING_DIR, save_name), dpi=300, bbox_inches="tight")
+    plt.close()
 
 
-def plot_stats():
-    mc_path = os.path.join(DATA_DIR, "monte_carlo_results.csv")
-    if os.path.exists(mc_path):
-        df = pd.read_csv(mc_path)
+def plot_error(base_file, drl_file, title, save_name):
+    df_base = pd.read_csv(os.path.join(DATA_DIR, base_file))
+    df_drl = pd.read_csv(os.path.join(DATA_DIR, drl_file))
 
-        # Boxplot RMSE (Trục Log)
-        plt.figure(figsize=(8, 5))
-        df_rmse = df.melt(
-            value_vars=["Base_RMSE", "DRL_Warm_RMSE", "Ablated_RMSE"],
-            var_name="Model",
-            value_name="RMSE",
-        )
-        df_rmse["Model"] = df_rmse["Model"].map(
-            {
-                "Base_RMSE": "Static FLC",
-                "DRL_Warm_RMSE": "Full DRL-FLC",
-                "Ablated_RMSE": "Ablated Agent",
-            }
-        )
-        sns.boxplot(x="Model", y="RMSE", data=df_rmse, palette="Set2", width=0.4)
-        plt.yscale("log"), plt.ylabel("RMSE (m) [Log Scale]"), plt.grid(
-            True, which="both"
-        )
-        plt.savefig(os.path.join(ANALYSIS_DIR, "monte_carlo_boxplot.png"), dpi=300)
-        plt.close()
+    plt.figure(figsize=(10, 4.5))
+    plt.plot(df_base["Time(s)"], df_base["Error(m)"], label="Static FLC Error", color="#C0392B", alpha=0.7, linestyle=":")
+    plt.plot(df_drl["Time(s)"], df_drl["Error(m)"], label="DRL-FLC Error", color="#8E44AD", linewidth=2)
 
-        # Boxplot QC (Trục Tuyến tính)
-        plt.figure(figsize=(8, 5))
-        df_qc = df.melt(
-            value_vars=["Base_QC", "DRL_Warm_QC", "Ablated_QC"],
-            var_name="Model",
-            value_name="QC",
-        )
-        df_qc["Model"] = df_qc["Model"].map(
-            {
-                "Base_QC": "Static FLC",
-                "DRL_Warm_QC": "Full DRL-FLC",
-                "Ablated_QC": "Ablated Agent",
-            }
-        )
-        sns.boxplot(x="Model", y="QC", data=df_qc, palette="Set3", width=0.4)
-        plt.ylabel("Cumulative QC Score"), plt.grid(True)
-        plt.savefig(os.path.join(ANALYSIS_DIR, "monte_carlo_qc_boxplot.png"), dpi=300)
-        plt.close()
+    plt.xlabel("Time (s)", fontweight="bold")
+    plt.ylabel("Error (m)", fontweight="bold")
+    plt.title(title, fontsize=12, fontweight="bold")
+    
+    # Định cấu hình đẩy ô chú thích xuống dưới biểu đồ tránh đè đường line
+    plt.legend(loc="upper center", bbox_to_anchor=(0.5, -0.18), ncol=2)
+    plt.grid(True, linestyle="--", alpha=0.5)
+    plt.savefig(os.path.join(ERROR_DIR, save_name), dpi=300, bbox_inches="tight")
+    plt.close()
+
+
+def plot_gains(drl_file, title, save_name):
+    df_drl = pd.read_csv(os.path.join(DATA_DIR, drl_file))
+
+    plt.figure(figsize=(10, 5))
+    plt.plot(df_drl["Time(s)"], df_drl["Ke"], label="Ke (Error Scale)", color="#2980B9", linewidth=1.8)
+    plt.plot(df_drl["Time(s)"], df_drl["Kde"], label="Kde (Derivative Scale)", color="#16A085", linewidth=1.8)
+    plt.plot(df_drl["Time(s)"], df_drl["Ku"], label="Ku (Output Scale)", color="#D35400", linewidth=1.8)
+
+    plt.xlabel("Time (s)", fontweight="bold")
+    plt.ylabel("Adaptive Scaling Factor Value", fontweight="bold")
+    plt.title(title, fontsize=12, fontweight="bold")
+    
+    # Định cấu hình đẩy ô chú thích xuống dưới biểu đồ tránh đè đường line
+    plt.legend(loc="upper center", bbox_to_anchor=(0.5, -0.18), ncol=3)
+    plt.grid(True, linestyle="--", alpha=0.5)
+    plt.savefig(os.path.join(GAINS_DIR, save_name), dpi=300, bbox_inches="tight")
+    plt.close()
+
+
+def plot_qc_evolution(base_file, drl_file, title, save_name):
+    # Theo dõi biến thiên điểm thưởng QC từng bước tại runtime
+    df_base = pd.read_csv(os.path.join(DATA_DIR, base_file))
+    df_drl = pd.read_csv(os.path.join(DATA_DIR, drl_file))
+
+    plt.figure(figsize=(10, 4.5))
+    plt.plot(df_base["Time(s)"], df_base["QC"], label="Static FLC QC", color="#C0392B", alpha=0.6, linestyle=":")
+    plt.plot(df_drl["Time(s)"], df_drl["QC"], label="Full DRL-FLC QC (Proposed)", color="#27AE60", linewidth=2)
+
+    plt.xlabel("Time (s)", fontweight="bold")
+    plt.ylabel("Step Reward (QC Score)", fontweight="bold")
+    plt.title(title, fontsize=12, fontweight="bold")
+    
+    # Định cấu hình đẩy ô chú thích xuống dưới biểu đồ tránh đè đường line
+    plt.legend(loc="upper center", bbox_to_anchor=(0.5, -0.18), ncol=2)
+    plt.grid(True, linestyle="--", alpha=0.5)
+    plt.savefig(os.path.join(ANALYSIS_DIR, save_name), dpi=300, bbox_inches="tight")
+    plt.close()
+
+
+def plot_monte_carlo_rmse(csv_file, save_name):
+    # Biểu đồ hộp đối chứng dải sai số RMSE (Trục Log)
+    file_path = os.path.join(DATA_DIR, csv_file)
+    if not os.path.exists(file_path):
+        return
+
+    df = pd.read_csv(file_path)
+    df_melted = df.melt(id_vars=["Seed"], value_vars=["Base_RMSE", "DRL_RMSE"], var_name="Controller", value_name="RMSE (m)")
+    df_melted["Controller"] = df_melted["Controller"].map({"Base_RMSE": "Static FLC", "DRL_RMSE": "Full DRL-FLC"})
+
+    plt.figure(figsize=(7, 5.5))
+    sns.boxplot(x="Controller", y="RMSE (m)", data=df_melted, palette="Set2", width=0.3)
+    plt.yscale("log")
+    plt.ylabel("Global RMSE (m) [Log Scale]", fontweight="bold")
+    plt.xlabel("Control Mode", fontweight="bold")
+    plt.title("Monte Carlo Analysis: Global RMSE (100 Seeds)", fontsize=12, fontweight="bold")
+    plt.grid(True, axis="y", alpha=0.3, which="both")
+    plt.savefig(os.path.join(ANALYSIS_DIR, save_name), dpi=300, bbox_inches="tight")
+    plt.close()
+
+
+def plot_monte_carlo_qc(csv_file, save_name):
+    # Biểu đồ hộp đối chứng phân phối điểm QC tổng hợp (Trục tuyến tính)
+    file_path = os.path.join(DATA_DIR, csv_file)
+    if not os.path.exists(file_path):
+        return
+
+    df = pd.read_csv(file_path)
+    df_melted = df.melt(id_vars=["Seed"], value_vars=["Base_QC", "DRL_QC"], var_name="Controller", value_name="Cumulative QC")
+    df_melted["Controller"] = df_melted["Controller"].map({"Base_QC": "Static FLC", "DRL_QC": "Full DRL-FLC"})
+
+    plt.figure(figsize=(7, 5.5))
+    sns.boxplot(x="Controller", y="Cumulative QC", data=df_melted, palette="Set3", width=0.3)
+    plt.ylabel("Cumulative Episode QC Points", fontweight="bold")
+    plt.xlabel("Control Mode", fontweight="bold")
+    plt.title("Monte Carlo Analysis: Cumulative QC (100 Seeds)", fontsize=12, fontweight="bold")
+    plt.grid(True, axis="y", alpha=0.3)
+    plt.savefig(os.path.join(ANALYSIS_DIR, save_name), dpi=300, bbox_inches="tight")
+    plt.close()
+
+
+def plot_inference_time(csv_file, save_name):
+    file_path = os.path.join(DATA_DIR, csv_file)
+    if not os.path.exists(file_path):
+        return
+
+    df = pd.read_csv(file_path)
+    q99 = df["Inference_Time_ms"].quantile(0.99)
+    filtered_df = df[df["Inference_Time_ms"] <= q99]
+
+    plt.figure(figsize=(6, 5))
+    sns.violinplot(y=filtered_df["Inference_Time_ms"], color="#1ABC9C", inner="quartile", cut=0)
+    plt.ylabel("Inference Latency Time (ms)", fontweight="bold")
+    plt.title("Inference Latency Density Profile (SAC)", fontsize=12, fontweight="bold")
+    plt.grid(True, axis="y", alpha=0.3)
+    plt.savefig(os.path.join(ANALYSIS_DIR, save_name), dpi=300, bbox_inches="tight")
+    plt.close()
 
 
 def main():
-    plot_scenarios()
-    plot_stats()
-    print("[OK] DRL FLC figures exported successfully.")
+    print("=" * 65)
+    print(" GENERATING ACADEMIC PLOTS FOR DRL-FLC ")
+    print("=" * 65)
+
+    if os.path.exists(os.path.join(DATA_DIR, "nominal_base.csv")):
+        plot_tracking("nominal_base.csv", "nominal_drl.csv", "Flight Tracking: Nominal Flight", "nominal_tracking.png")
+        plot_error("nominal_base.csv", "nominal_drl.csv", "Tracking Error: Nominal Flight", "nominal_error.png")
+        plot_gains("nominal_drl.csv", "Adaptive Scales: Nominal Flight", "nominal_gains.png")
+        plot_qc_evolution("nominal_base.csv", "nominal_drl.csv", "Runtime QC Evolution: Nominal Flight", "nominal_qc_evolution.png")
+        print("[+] Generated Nominal Flight Plots.")
+
+    if os.path.exists(os.path.join(DATA_DIR, "stress_base.csv")):
+        plot_tracking("stress_base.csv", "stress_drl.csv", "Flight Tracking: Stress Test", "stress_tracking.png")
+        plot_error("stress_base.csv", "stress_drl.csv", "Tracking Error: Stress Test", "stress_error.png")
+        plot_gains("stress_drl.csv", "Adaptive Scales: Stress Test", "stress_gains.png")
+        plot_qc_evolution("stress_base.csv", "stress_drl.csv", "Runtime QC Evolution: Stress Test", "stress_qc_evolution.png")
+        print("[+] Generated Stress Test Plots.")
+
+    plot_monte_carlo_rmse("monte_carlo_results.csv", "monte_carlo_boxplot.png")
+    plot_monte_carlo_qc("monte_carlo_results.csv", "monte_carlo_qc_boxplot.png")
+    plot_inference_time("inference_timings.csv", "inference_violin.png")
+    print("[+] Generated Monte Carlo and Inference Analysis Plots.")
 
 
 if __name__ == "__main__":

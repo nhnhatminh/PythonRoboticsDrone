@@ -152,11 +152,14 @@ class DroneFLCEnv(gym.Env):
         )
 
         # Khối mô phỏng động lực học phi tuyến kết hợp nhiễu Dryden bão/lặng
-        target_thrust = self.m * (self.g + u_t) + (
-            2.0 * np.sin(self.steps * self.dt) + np.random.normal(0, 0.5)
-            if self.stress_test
-            else np.random.normal(0, 0.1)
-        )
+        if self.stress_test:
+            wind_noise = 2.0 * np.sin(self.steps * self.dt) + np.random.normal(0, 0.5)
+        else:
+            wind_noise = np.random.normal(0, 0.1)
+            
+        self.wind_noise = wind_noise
+        
+        target_thrust = self.m * (self.g + u_t) + wind_noise
 
         self.actual_thrust += (target_thrust - self.actual_thrust) * (
             self.dt / self.tau
