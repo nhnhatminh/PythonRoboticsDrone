@@ -4,7 +4,6 @@ import gymnasium as gym
 import numpy as np
 from gymnasium import spaces
 
-# Định cấu hình định tuyến hệ thống để kết nối thư viện ngoài Quadrotor
 project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 python_robotics_path = os.path.join(
     project_root,
@@ -137,7 +136,6 @@ class DroneFLCEnv(gym.Env):
     def step(self, action):
         self.steps += 1
 
-        # Khối giải mã hành động liên tục SAC về miền tham số mờ vật lý
         self.ke = np.interp(action[0], [-1, 1], [0.01, 1.0])
         self.kde = np.interp(action[1], [-1, 1], [0.01, 1.0])
         self.ku = np.interp(action[2], [-1, 1], [0.1, 10.0])
@@ -151,7 +149,6 @@ class DroneFLCEnv(gym.Env):
             15.0,
         )
 
-        # Khối mô phỏng động lực học phi tuyến kết hợp nhiễu Dryden bão/lặng
         if self.stress_test:
             wind_noise = 2.0 * np.sin(self.steps * self.dt) + np.random.normal(0, 0.5)
         else:
@@ -189,7 +186,6 @@ class DroneFLCEnv(gym.Env):
         diff_u = u_t - self.prev_u
         self.prev_u = u_t
 
-        # Khối tính toán hàm thưởng cải tiến của Minh (Đã vá lỗi nhảy vọt liên tục C^0)
         if abs(self.error_z) > 2.0:
             r_precision = 1.0 - (abs(self.error_z) / 15.0)
         else:
@@ -203,7 +199,6 @@ class DroneFLCEnv(gym.Env):
             self.max_overshoot, max(0.0, self.current_z - self.target_z)
         )
 
-        # Khối kiểm định trạng thái dừng và áp bộ trừng phạt / phần thưởng biên cuối toàn vẹn
         terminated = bool(self.steps >= 200 or abs(self.error_z) > 15.0)
 
         if terminated:

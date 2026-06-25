@@ -25,32 +25,26 @@ class DroneLQREnv(gym.Env):
         self.render_mode = render_mode
         self.stress_test = stress_test
 
-        # Khong gian hanh dong 4D (Q1, Q2, Q3, R)
         self.action_space = spaces.Box(low=-1.0, high=1.0, shape=(4,), dtype=np.float32)
-        # Khong gian quan sat 5D (e_z, de_z, int_e, z_current, actual_thrust)
         self.observation_space = spaces.Box(
             low=-np.inf, high=np.inf, shape=(5,), dtype=np.float32
         )
 
-        # Tham so vat ly
         self.m, self.g, self.dt = 0.2, 9.81, 0.1
         self.target_z = 10.0
         self.c_d = 0.05
         self.tau = 0.05
         self.max_thrust = 15.0
-        self.min_thrust = 0.0  # Chan luc day am
+        self.min_thrust = 0.0  
 
-        # Ma tran dong hoc tuyen tinh hoa cho CARE (A: 3x3, B: 3x1)
         self.A = np.array(
             [[0.0, 1.0, 0.0], [0.0, 0.0, 0.0], [1.0, 0.0, 0.0]], dtype=np.float32
         )
         self.B = np.array([[0.0], [-1.0 / self.m], [0.0]], dtype=np.float32)
 
-        # Ma tran trong so co so (Bryson's Rule)
         self.Q_base = np.diag([0.0044, 0.04, 0.0025])
         self.R_base = np.array([[0.0044]])
 
-        # Trong so ham thuong
         self.k_e, self.w_2, self.w_du, self.w_3, self.w_4 = 0.5, 0.002, 0.01, 5.0, 0.01
 
     def reset(self, seed=None, options=None):
@@ -92,13 +86,11 @@ class DroneLQREnv(gym.Env):
     def step(self, action):
         self.steps += 1
 
-        # Giai ma tin hieu SAC
         target_q1 = np.interp(action[0], [-1.0, 1.0], [0.1, 10.0])
         target_q2 = np.interp(action[1], [-1.0, 1.0], [0.1, 10.0])
         target_q3 = np.interp(action[2], [-1.0, 1.0], [0.1, 10.0])
         target_r = np.interp(action[3], [-1.0, 1.0], [0.1, 10.0])
 
-        # Loc thong thap lam muot ma tran Q, R
         if self.steps == 1:
             self.current_q1 = target_q1
             self.current_q2 = target_q2
@@ -111,7 +103,6 @@ class DroneLQREnv(gym.Env):
             self.current_q3 += (target_q3 - self.current_q3) * alpha
             self.current_r += (target_r - self.current_r) * alpha
 
-        # Luu gia tri da loc de trich xuat vien trac
         self.q1_scale, self.q2_scale, self.q3_scale, self.r_scale = (
             self.current_q1,
             self.current_q2,
@@ -128,7 +119,6 @@ class DroneLQREnv(gym.Env):
         )
         R_t = np.array([[self.r_scale * self.R_base[0, 0]]])
 
-        # Giai phuong trinh Riccati (CARE)
         X_state = np.array([[self.error_z], [self.dot_error_z], [self.integral_error]])
         try:
             S = la.solve_continuous_are(self.A, self.B, Q_t, R_t)

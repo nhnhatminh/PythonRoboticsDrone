@@ -5,7 +5,7 @@ import numpy as np
 import pandas as pd
 from stable_baselines3 import SAC
 
-# Định cấu hình liên kết hệ thống về thư mục gốc của dự án
+# Configure system path to point to project root
 project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 if project_root not in sys.path:
     sys.path.append(project_root)
@@ -18,12 +18,12 @@ os.makedirs(DATA_SAVE_DIR, exist_ok=True)
 
 
 def run_priority_episode(env, model=None, mode="meta", omega_preference=None):
-    # Khối thực thi mô phỏng đơn chu kỳ trích xuất chuỗi thời gian đa chế độ ưu tiên và chuyên gia đối chứng
+    # Time-series telemetry recorder under specified preference profile
     obs, _ = env.reset(options={"omega": omega_preference})
     done = False
     data = []
 
-    # Thiết lập hệ thống vector hành động đặc biệt cưỡng bức hàm Softmax nhả 100% tỷ trọng cố định cho chuyên gia
+    # Forced extreme action vectors to isolate sub-controller baselines
     pid_action = np.array([20.0, -20.0, -20.0], dtype=np.float32)
     flc_action = np.array([-20.0, 20.0, -20.0], dtype=np.float32)
     lqr_action = np.array([-20.0, -20.0, 20.0], dtype=np.float32)
@@ -65,28 +65,30 @@ def run_priority_episode(env, model=None, mode="meta", omega_preference=None):
 
 
 def execute_preference_trajectories(model_path):
-    # Khối khảo sát đáp ứng động học chuỗi thời gian cho 4 cấu hình kịch bản biên mục tiêu cốt lõi
-    print("[*] Running Target Scenarios for Preference Trajectories...")
+    print("[*] Evaluating preference-conditioned time-series responses...")
     model = SAC.load(model_path)
-    env = MORLControlEnv(render_mode=None, stress_test=True)
+    
+    # Evaluate across Nominal and Stress Test conditions for explicit benchmarking
+    for stress in [False, True]:
+        suffix = "stress" if stress else "nominal"
+        env = MORLControlEnv(render_mode=None, stress_test=stress)
 
-    scenarios = {
-        "test_priority_precision.csv": np.array([0.8, 0.1, 0.1], dtype=np.float32),
-        "test_priority_energy.csv": np.array([0.1, 0.8, 0.1], dtype=np.float32),
-        "test_priority_smoothness.csv": np.array([0.1, 0.1, 0.8], dtype=np.float32),
-        "test_balanced.csv": np.array([1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0], dtype=np.float32),
-    }
+        scenarios = {
+            f"{suffix}_priority_precision.csv": np.array([0.8, 0.1, 0.1], dtype=np.float32),
+            f"{suffix}_priority_energy.csv": np.array([0.1, 0.8, 0.1], dtype=np.float32),
+            f"{suffix}_priority_smoothness.csv": np.array([0.1, 0.1, 0.8], dtype=np.float32),
+            f"{suffix}_balanced.csv": np.array([1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0], dtype=np.float32),
+        }
 
-    for filename, omega in scenarios.items():
-        df = run_priority_episode(env, model=model, mode="meta", omega_preference=omega)
-        save_path = os.path.join(DATA_SAVE_DIR, filename)
-        df.to_csv(save_path, index=False)
-        print(f"    -> Exported Preference Scenario [{filename}] to CSV.")
+        for filename, omega in scenarios.items():
+            df = run_priority_episode(env, model=model, mode="meta", omega_preference=omega)
+            save_path = os.path.join(DATA_SAVE_DIR, filename)
+            df.to_csv(save_path, index=False)
+            print(f"    -> Exported: {save_path}")
 
 
 def execute_pareto_front_sampling(model_path, num_samples=150):
-    # Khối trích xuất tập mẫu dải rộng dải Dirichlet nhằm thiết lập tập điểm dựng mặt cong Pareto 3D
-    print(f"[*] Sampling {num_samples} Points to Construct Pareto Front Curves...")
+    print(f"[*] Sampling {num_samples} uniform preferences for 3D Pareto Front Curve...")
     model = SAC.load(model_path)
     env = MORLControlEnv(render_mode=None, stress_test=True)
     pareto_data = []
@@ -98,9 +100,7 @@ def execute_pareto_front_sampling(model_path, num_samples=150):
         obs, _ = env.reset(options={"omega": omega})
         done = False
 
-        ep_errors = []
-        ep_u2 = []
-        ep_du2 = []
+        ep_errors, ep_u2, ep_du2 = [], [], []
         last_u = 0.0
 
         while not done:
@@ -136,12 +136,11 @@ def execute_pareto_front_sampling(model_path, num_samples=150):
     df_pareto = pd.DataFrame(pareto_data)
     save_path = os.path.join(DATA_SAVE_DIR, "pareto_front_data.csv")
     df_pareto.to_csv(save_path, index=False)
-    print(f"    -> Exported Corrected Pareto Front Dataset: {save_path}")
+    print(f"    -> Exported Pareto Front Dataset: {save_path}")
 
 
 def execute_monte_carlo_robustness(model_path, num_seeds=100):
-    # Khối quét toàn diện 100 hạt giống bão ngẫu nhiên cho cả 4 cấu hình thực thể chứng minh tính chi phối Pareto
-    print(f"[*] Running Comprehensive Monte Carlo Robustness Test ({num_seeds} Seeds)...")
+    print(f"[*] Executing Monte Carlo robustness validation over {num_seeds} seeds...")
     model = SAC.load(model_path)
     env = MORLControlEnv(render_mode=None, stress_test=True)
     balanced_omega = np.array([1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0], dtype=np.float32)
@@ -157,9 +156,7 @@ def execute_monte_carlo_robustness(model_path, num_seeds=100):
             obs, _ = env.reset(seed=seed, options={"omega": balanced_omega})
             done = False
             
-            ep_errors = []
-            ep_u2 = []
-            ep_du2 = []
+            ep_errors, ep_u2, ep_du2 = [], [], []
             last_u = 0.0
 
             pid_action = np.array([20.0, -20.0, -20.0], dtype=np.float32)
@@ -203,12 +200,11 @@ def execute_monte_carlo_robustness(model_path, num_seeds=100):
     df_mc = pd.DataFrame(results)
     save_path = os.path.join(DATA_SAVE_DIR, "monte_carlo_results.csv")
     df_mc.to_csv(save_path, index=False)
-    print(f"    -> Exported Exhaustive Monte Carlo Statistical Data: {save_path}")
+    print(f"    -> Exported Monte Carlo Statistical Dataset: {save_path}")
 
 
 def execute_latency_profiling(model_path, samples=1000):
-    # Khối đo đạc phân phối xung nhịp thời gian thực hệ thống nhúng khi tăng thêm chiều tham số omega
-    print(f"[*] Profiling MORL Network Inference Latency Over {samples} Samples...")
+    print(f"[*] Profiling hardware inference latency over {samples} samples...")
     env = MORLControlEnv(render_mode=None, stress_test=False)
     model = SAC.load(model_path)
     balanced_omega = np.array([1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0], dtype=np.float32)
@@ -220,10 +216,9 @@ def execute_latency_profiling(model_path, samples=1000):
         _ = model.predict(obs, deterministic=True)
 
     for _ in range(samples):
-        start_time = time.perf_counter()
+        start_time = time.perf_counter_ns()
         _, _ = model.predict(obs, deterministic=True)
-        end_time = time.perf_counter()
-        timings.append((end_time - start_time) * 1000.0)
+        timings.append((time.perf_counter_ns() - start_time) / 1e6)
 
     df_latency = pd.DataFrame({"Inference_Time_ms": timings})
     save_path = os.path.join(DATA_SAVE_DIR, "inference_timings.csv")
@@ -232,20 +227,20 @@ def execute_latency_profiling(model_path, samples=1000):
 
 
 def main():
-    print("=" * 75)
-    print(" UNIFIED MULTI-TIER EVALUATION PIPELINE FOR MORL CONTROL ")
-    print("=" * 75)
+    print("=" * 80)
+    print(" EXECUTING MULTI-TIER EVALUATION PIPELINE FOR DRL MORL (TASK 6) ")
+    print("=" * 80)
 
     model_path = os.path.join(DIR_CONFIG["models"], "morl_control", "sac_morl_optimized.zip")
     if not os.path.exists(model_path):
-        print(f"[ERROR] Optimized MORL weights missing at: {model_path}. Execution aborted.")
+        print(f"[ERROR] Optimized MORL weights missing at: {model_path}. Pipeline terminated.")
         return
 
     execute_preference_trajectories(model_path)
     execute_pareto_front_sampling(model_path, num_samples=150)
     execute_monte_carlo_robustness(model_path, num_seeds=100)
     execute_latency_profiling(model_path, samples=1000)
-    print("[SUCCESS] All MORL multi-tier assessment stages completed successfully.")
+    print("[SUCCESS] All multi-objective assessment stages executed completely.")
 
 
 if __name__ == "__main__":
