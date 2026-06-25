@@ -1,0 +1,389 @@
+__pycache__
+env/
+│   drl_ekf_env.py
+│   drl_flc_env.py
+│   drl_lqr_env.py
+│   drl_pid_env.py
+│   hierarchical_env.py
+│   hrl_control_env.py
+│   meta_control_env.py
+│   morl_control_env.py
+│   __init__.py
+│
+└───__pycache__
+        drl_ekf_env.cpython-314.pyc
+        drl_flc_env.cpython-314.pyc
+        drl_lqr_env.cpython-314.pyc
+        drl_pid_env.cpython-314.pyc
+        drone_pid_env.cpython-314.pyc
+        hrl_control_env.cpython-314.pyc
+        meta_control_env.cpython-314.pyc
+        morl_control_env.cpython-314.pyc
+        __init__.cpython-314.pyc
+external_libs/
+└───PythonRobotics
+    │   LICENSE
+    │   README.md
+    │   __init__.py
+    │
+    ├───AerialNavigation
+    │   │   __init__.py
+    │   │
+    │   ├───drone_3d_trajectory_following
+    │   │   │   drone_3d_trajectory_following.py
+    │   │   │   Quadrotor.py
+    │   │   │   TrajectoryGenerator.py
+    │   │   │   __init__.py
+    │   │   │
+    │   │   └───__pycache__
+    │   │           drone_3d_trajectory_following.cpython-314.pyc
+    │   │           Quadrotor.cpython-314.pyc
+    │   │           TrajectoryGenerator.cpython-314.pyc
+    │   │           __init__.cpython-314.pyc
+    │   │
+    │   ├───rocket_powered_landing
+    │   │       rocket_powered_landing.py
+    │   │
+    │   └───__pycache__
+    │           __init__.cpython-314.pyc
+    │
+    └───utils
+            angle.py
+            plot.py
+            __init__.py
+logs/
+models/
+├───drl_ekf
+│   │   sac_optimized.zip
+│   │
+│   └───phase1
+│           best_model.zip
+│
+├───drl_flc
+│   │   sac_optimized.zip
+│   │
+│   └───phase1
+│           best_model.zip
+│
+├───drl_flc_ablation
+│   │   sac_ablated.zip
+│   │
+│   └───phase1
+│           best_model.zip
+│
+├───drl_lqr
+│   │   sac_optimized.zip
+│   │
+│   └───phase1
+│           best_model.zip
+│
+├───drl_pid
+│   │   ppo_optimized.zip
+│   │
+│   └───phase1
+│           best_model.zip
+│
+├───drl_pid_ablation
+│       ppo_ablated.zip
+│
+├───hrl_control
+│   │   sac_hrl_optimized.zip
+│   │
+│   └───phase1
+│           best_model.zip
+│
+├───meta_control
+│   │   sac_optimized.zip
+│   │
+│   └───phase1
+│           best_model.zip
+│
+└───morl_control
+    │   sac_morl_optimized.zip
+    │
+    └───phase1
+            best_model.zip
+results/
+├───analysis
+├───figures
+│   ├───drl_ekf
+│   │   ├───analysis
+│   │   │       inference_violin.png
+│   │   │       monte_carlo_boxplot.png
+│   │   │       monte_carlo_qc_boxplot.png
+│   │   │       nominal_covariance_trace.png
+│   │   │       nominal_qc_evolution.png
+│   │   │       stress_covariance_trace.png
+│   │   │       stress_qc_evolution.png
+│   │   │
+│   │   ├───error
+│   │   │       nominal_error.png
+│   │   │       stress_error.png
+│   │   │
+│   │   ├───gains
+│   │   │       nominal_gains.png
+│   │   │       stress_gains.png
+│   │   │
+│   │   └───tracking
+│   │           nominal_tracking.png
+│   │           stress_tracking.png
+│   │
+│   ├───drl_flc
+│   │   ├───analysis
+│   │   │       inference_violin.png
+│   │   │       monte_carlo_boxplot.png
+│   │   │       monte_carlo_qc_boxplot.png
+│   │   │       nominal_qc_evolution.png
+│   │   │       stress_qc_evolution.png
+│   │   │
+│   │   ├───error
+│   │   │       nominal_error.png
+│   │   │       stress_error.png
+│   │   │
+│   │   ├───gains
+│   │   │       nominal_gains.png
+│   │   │       stress_gains.png
+│   │   │
+│   │   └───tracking
+│   │           nominal_tracking.png
+│   │           stress_tracking.png
+│   │
+│   ├───drl_lqr
+│   │   │   nominal_qc_evolution.png
+│   │   │   stress_qc_evolution.png
+│   │   │
+│   │   ├───analysis
+│   │   │       inference_violin.png
+│   │   │       monte_carlo_boxplot.png
+│   │   │       monte_carlo_qc_boxplot.png
+│   │   │       nominal_qc_evolution.png
+│   │   │       stress_qc_evolution.png
+│   │   │
+│   │   ├───error
+│   │   │       nominal_error.png
+│   │   │       stress_error.png
+│   │   │
+│   │   ├───gains
+│   │   │       nominal_gains.png
+│   │   │       stress_gains.png
+│   │   │
+│   │   └───tracking
+│   │           nominal_tracking.png
+│   │           stress_tracking.png
+│   │
+│   ├───drl_pid
+│   │   ├───analysis
+│   │   │       inference_violin.png
+│   │   │       monte_carlo_boxplot.png
+│   │   │       monte_carlo_qc_boxplot.png
+│   │   │       nominal_qc_evolution.png
+│   │   │       stress_qc_evolution.png
+│   │   │
+│   │   ├───error
+│   │   │       nominal_error.png
+│   │   │       stress_error.png
+│   │   │
+│   │   ├───gains
+│   │   │       nominal_gains.png
+│   │   │       stress_gains.png
+│   │   │
+│   │   └───tracking
+│   │           nominal_tracking.png
+│   │           stress_tracking.png
+│   │
+│   ├───hrl_control
+│   │   ├───analysis
+│   │   │       inference_violin.png
+│   │   │       monte_carlo_chattering_boxplot.png
+│   │   │       monte_carlo_energy_boxplot.png
+│   │   │       monte_carlo_rmse_boxplot.png
+│   │   │
+│   │   └───tracking
+│   │           nominal_altitude_tracking.png
+│   │           nominal_riccati_scales.png
+│   │           nominal_wind_force.png
+│   │           stress_altitude_tracking.png
+│   │           stress_gust_transient_zoom.png
+│   │           stress_riccati_scales.png
+│   │           stress_wind_force.png
+│   │
+│   ├───meta_control
+│   │   ├───analysis
+│   │   │       inference_violin.png
+│   │   │       monte_carlo_boxplot.png
+│   │   │       monte_carlo_qc_boxplot.png
+│   │   │
+│   │   ├───error
+│   │   │       nominal_error.png
+│   │   │       stress_error.png
+│   │   │
+│   │   ├───gains
+│   │   ├───tracking
+│   │   │       nominal_tracking.png
+│   │   │       stress_tracking.png
+│   │   │
+│   │   └───weights
+│   │           nominal_weights_blending.png
+│   │           stress_weights_blending.png
+│   │
+│   └───morl_control
+│       ├───analysis
+│       │       inference_violin.png
+│       │       monte_carlo_chattering_boxplot.png
+│       │       monte_carlo_rmse_boxplot.png
+│       │       nominal_deviation_balanced.png
+│       │       nominal_deviation_energy.png
+│       │       nominal_deviation_precision.png
+│       │       nominal_deviation_smoothness.png
+│       │       pareto_front_3d.png
+│       │       stress_deviation_balanced.png
+│       │       stress_deviation_energy.png
+│       │       stress_deviation_precision.png
+│       │       stress_deviation_smoothness.png
+│       │
+│       └───tracking
+│               nominal_tracking_balanced.png
+│               nominal_tracking_energy.png
+│               nominal_tracking_precision.png
+│               nominal_tracking_smoothness.png
+│               stress_tracking_balanced.png
+│               stress_tracking_energy.png
+│               stress_tracking_precision.png
+│               stress_tracking_smoothness.png
+│
+└───trajectory_data
+    ├───drl_ekf
+    │       inference_timings.csv
+    │       monte_carlo_results.csv
+    │       nominal_telemetry.csv
+    │       stress_telemetry.csv
+    │
+    ├───drl_flc
+    │       inference_timings.csv
+    │       monte_carlo_results.csv
+    │       nominal_base.csv
+    │       nominal_drl.csv
+    │       stress_base.csv
+    │       stress_drl.csv
+    │
+    ├───drl_lqr
+    │       inference_timings.csv
+    │       monte_carlo_results.csv
+    │       nominal_base.csv
+    │       nominal_drl.csv
+    │       stress_base.csv
+    │       stress_drl.csv
+    │       stress_false.csv
+    │       stress_true.csv
+    │
+    ├───drl_pid
+    │       inference_timings.csv
+    │       monte_carlo_results.csv
+    │       nominal_base.csv
+    │       nominal_drl.csv
+    │       stress_base.csv
+    │       stress_drl.csv
+    │
+    ├───hrl_control
+    │       inference_timings.csv
+    │       macro_stress_false.csv
+    │       macro_stress_true.csv
+    │       micro_stress_false.csv
+    │       micro_stress_true.csv
+    │       monte_carlo_results.csv
+    │
+    ├───meta_control
+    │       inference_timings.csv
+    │       monte_carlo_results.csv
+    │       nominal_telemetry.csv
+    │       stress_telemetry.csv
+    │
+    └───morl_control
+            inference_timings.csv
+            monte_carlo_results.csv
+            nominal_balanced.csv
+            nominal_priority_energy.csv
+            nominal_priority_precision.csv
+            nominal_priority_smoothness.csv
+            pareto_front_data.csv
+            stress_balanced.csv
+            stress_priority_energy.csv
+            stress_priority_precision.csv
+            stress_priority_smoothness.csv
+scripts/
+│   test_model.py
+│
+├───analysis
+│   ├───hrl
+│   │       analyze_path_efficiency.py
+│   │
+│   └───morl
+│           analyze_ablation.py
+│           analyze_inference_time.py
+│           analyze_monte_carlo.py
+│
+├───evaluate
+│   │   evaluate_drl_ekf.py
+│   │   evaluate_drl_flc.py
+│   │   evaluate_drl_lqr.py
+│   │   evaluate_drl_morl.py
+│   │   evaluate_drl_pid.py
+│   │   evaluate_hrl.py
+│   │   evaluate_meta_control.py
+│   │
+│   └───evaluate_ablation
+│           evaluate_ablation_drl_ekf.py
+│           evaluate_ablation_drl_flc.py
+│           evaluate_ablation_drl_lqr.py
+│           evaluate_ablation_drl_pid.py
+│
+├───train
+│   │   train_drl_ekf.py
+│   │   train_drl_flc.py
+│   │   train_drl_lqr.py
+│   │   train_drl_pid.py
+│   │   train_hrl.py
+│   │   train_meta_control.py
+│   │   train_morl.py
+│   │
+│   └───train_ablation
+│           train_ablation_drl_ekf.py
+│           train_ablation_drl_flc.py
+│           train_ablation_drl_lqr.py
+│           train_ablation_drl_pid.py
+│
+└───visualization
+    │   plot_drl_ekf.py
+    │   plot_drl_flc.py
+    │   plot_drl_lqr.py
+    │   plot_drl_morl.py
+    │   plot_drl_pid.py
+    │   plot_hrl.py
+    │   plot_meta_control.py
+    │
+    ├───plot_ablation
+    │       plot_ablation_ekf.py
+    │       plot_ablation_flc.py
+    │       plot_ablation_lqr.py
+    │       plot_ablation_pid.py
+    │
+    └───render
+        │   render_drl_ekf.py
+        │   render_drl_flc.py
+        │   render_drl_lqr.py
+        │   render_drl_meta_control.py
+        │   render_drl_morl.py
+        │   render_drl_pid.py
+        │   render_hrl_3d.py
+        │
+        └───render_baseline
+                render_baseline_ekf.py
+                render_baseline_flc.py
+                render_baseline_lqr.py
+                render_baseline_pid.py
+venv/
+.gitignore
+config.py
+output.txt
+requirements.txt
+tree.txt
